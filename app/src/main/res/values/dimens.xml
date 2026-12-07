@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="kb_toolbar_height">46dp</dimen>
+    <dimen name="kb_button_height">38dp</dimen>
+    <dimen name="kb_scan_button_width">64dp</dimen>
+    <dimen name="kb_toggle_button_width">46dp</dimen>
+    <dimen name="kb_key_margin">3dp</dimen>
+    <dimen name="kb_key_area_padding_h">3dp</dimen>
+    <dimen name="kb_key_area_padding_v">3dp</dimen>
+    <dimen name="kb_key_area_padding_bottom">6dp</dimen>
+    <dimen name="kb_panel_height">228dp</dimen>
+    <dimen name="kb_candidate_height">46dp</dimen>
+    <dimen name="kb_compact_row_height">50dp</dimen>
+    <dimen name="kb_punctuation_height">38dp</dimen>
+    <dimen name="kb_tool_button_width">58dp</dimen>
+    <dimen name="kb_close_button_width">38dp</dimen>
+    <dimen name="kb_small_button_height">34dp</dimen>
+    <dimen name="kb_stroke_key_height">54dp</dimen>
+    <dimen name="kb_stroke_panel_height">162dp</dimen>
+    <dimen name="kb_footer_height">46dp</dimen>
+</resources>

@@ -223,6 +223,24 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private val ic: InputConnection? get() = currentInputConnection
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun color(id: Int): Int = ContextCompat.getColor(this, id)
+    private fun dimen(id: Int): Int = resources.getDimensionPixelSize(id)
+
+    /** 將既有 cell 呼叫的色彩語意轉成可隨系統日夜模式變化的資源色。 */
+    private fun uiColor(value: String): Int = when (value.uppercase()) {
+        "#202124" -> color(R.color.kb_bg)
+        "#303134", "#343638", "#FFFFFF" -> color(R.color.kb_key_bg)
+        "#D0D0D0", "#EDEDED", "#FFF3C4" -> color(R.color.kb_key_bg_special)
+        "#4A4A4A" -> color(R.color.kb_key_bg_dark)
+        "#242629" -> color(R.color.kb_popup_bg)
+        "#07C160" -> color(R.color.kb_accent)
+        "#8A8A8A" -> color(R.color.kb_hint)
+        "#66000000" -> color(R.color.kb_overlay)
+        "#E53935" -> color(R.color.kb_record)
+        "#D32F2F" -> color(R.color.kb_error)
+        "#000000" -> color(R.color.kb_camera_bg)
+        else -> Color.parseColor(value)
+    }
 
     /** 每次按鍵都記錄目前使用的鍵盤（中／英／符號／數字、Shift），下次顯示時還原。 */
     private fun saveState() {
@@ -314,13 +332,13 @@ class ImeService : InputMethodService(), LifecycleOwner {
             onEnd = { keyArea.alpha = 1f }
         ).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#202124"))
+            setBackgroundColor(color(R.color.kb_bg))
             onAnyTouch = { stopDelRepeat() }
         }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#202124"))
+            setBackgroundColor(color(R.color.kb_bg_toolbar))
         }
         midFrame = FrameLayout(this)
 
@@ -368,7 +386,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
         val tools = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#202124"))
+            setBackgroundColor(color(R.color.kb_bg_toolbar))
             layoutParams = FrameLayout.LayoutParams(-2, -1)
             minimumWidth = dp(7 * 40)
         }
@@ -376,10 +394,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
             val t = cell(label, size, "#303134", Color.LTGRAY, click).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#303134"))
+                    setColor(color(R.color.kb_key_bg))
                 }
             }
-            tools.addView(t, LinearLayout.LayoutParams(dp(34), dp(34)).apply { setMargins(dp(3), 0, dp(3), 0) })
+            tools.addView(t, LinearLayout.LayoutParams(dp(34), dimen(R.dimen.kb_small_button_height)).apply { setMargins(dimen(R.dimen.kb_key_margin), 0, dimen(R.dimen.kb_key_margin), 0) })
             return t
         }
         fun scanClearTool(): TextView {
@@ -391,10 +409,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#303134"))
+                    setColor(color(R.color.kb_key_bg))
                 }
             }
-            tools.addView(t, LinearLayout.LayoutParams(dp(46), dp(34)).apply { setMargins(dp(3), 0, dp(3), 0) })
+            tools.addView(t, LinearLayout.LayoutParams(dimen(R.dimen.kb_toggle_button_width), dimen(R.dimen.kb_small_button_height)).apply { setMargins(dimen(R.dimen.kb_key_margin), 0, dimen(R.dimen.kb_key_margin), 0) })
             return t
         }
         tool("📷", 15f) { toggleScan() }
@@ -408,10 +426,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#303134"))
+                setColor(color(R.color.kb_key_bg))
             }
         }
-        tools.addView(fullCodeBtn, LinearLayout.LayoutParams(dp(46), dp(34)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        tools.addView(fullCodeBtn, LinearLayout.LayoutParams(dimen(R.dimen.kb_toggle_button_width), dimen(R.dimen.kb_small_button_height)).apply { setMargins(dimen(R.dimen.kb_key_margin), 0, dimen(R.dimen.kb_key_margin), 0) })
         updateFullCodeButton()
         tool("📋", 15f) { openClipPanel() }
         convBtn = tool(if (simplified) "简" else "繁", 15f) { toggleSimplified() }
@@ -492,11 +510,11 @@ class ImeService : InputMethodService(), LifecycleOwner {
         clipChip.addView(TextView(this).apply {
             text = "∨"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.GRAY)
             setOnClickListener { openClipPanel() }
-        }, LinearLayout.LayoutParams(dp(38), -1))
+        }, LinearLayout.LayoutParams(dimen(R.dimen.kb_close_button_width), -1))
         clipChip.addView(TextView(this).apply {
             text = "✕"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.GRAY)
             setOnClickListener { dismissClip() }
-        }, LinearLayout.LayoutParams(dp(38), -1))
+        }, LinearLayout.LayoutParams(dimen(R.dimen.kb_close_button_width), -1))
 
         midFrame.addView(toolbar, FrameLayout.LayoutParams(-1, -1))
         midFrame.addView(candScroll, FrameLayout.LayoutParams(-1, -1))
@@ -504,32 +522,32 @@ class ImeService : InputMethodService(), LifecycleOwner {
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#202124"))
+            setBackgroundColor(color(R.color.kb_bg_toolbar))
         }
-        topRow.addView(midFrame, LinearLayout.LayoutParams(0, dp(46), 1f))
+        topRow.addView(midFrame, LinearLayout.LayoutParams(0, dimen(R.dimen.kb_toolbar_height), 1f))
 
-        outBtn = cell(if (outName) "輸出名" else "輸出碼", 13f, "#FFF3C4") {
+        outBtn = cell(if (outName) "輸出名" else "輸出碼", 13f, "#D0D0D0") {
             outName = !outName
             prefs.edit().putBoolean("outName", outName).apply()
             outBtn.text = if (outName) "輸出名" else "輸出碼"
         }
-        topRow.addView(outBtn, LinearLayout.LayoutParams(dp(58), dp(38)).apply { setMargins(dp(4), 0, 0, 0) })
+        topRow.addView(outBtn, LinearLayout.LayoutParams(dimen(R.dimen.kb_tool_button_width), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, 0, 0) })
         scanBtn = cell("掃描", 15f, "#07C160", Color.WHITE) { toggleScan() }
-        topRow.addView(scanBtn, LinearLayout.LayoutParams(dp(64), dp(38)).apply { setMargins(dp(4), 0, dp(6), 0) })
+        topRow.addView(scanBtn, LinearLayout.LayoutParams(dimen(R.dimen.kb_scan_button_width), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, dp(6), 0) })
         top.addView(productCandScroll, LinearLayout.LayoutParams(-1, 0))
-        top.addView(topRow, LinearLayout.LayoutParams(-1, dp(46)))
+        top.addView(topRow, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_toolbar_height)))
 
         keyArea = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(3), dp(3), dp(3), dp(6))
-            setBackgroundColor(Color.parseColor("#202124"))
+            setPadding(dimen(R.dimen.kb_key_area_padding_h), dimen(R.dimen.kb_key_area_padding_v), dimen(R.dimen.kb_key_area_padding_h), dimen(R.dimen.kb_key_area_padding_bottom))
+            setBackgroundColor(color(R.color.kb_bg))
         }
 
         // 掃描面板：和鍵盤同樣大小，直接在鍵盤範圍內顯示相機畫面
         pv = PreviewView(this).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
         scanPanel = FrameLayout(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(color(R.color.kb_camera_bg))
         }
         scanPanel.addView(pv, FrameLayout.LayoutParams(-1, -1))
         scanPanel.addView(TextView(this).apply {
@@ -537,17 +555,17 @@ class ImeService : InputMethodService(), LifecycleOwner {
             setTextColor(Color.WHITE)
             textSize = 14f
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#66000000"))
+            setBackgroundColor(color(R.color.kb_overlay))
         }, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         kbRoot.addView(top)
         kbRoot.addView(keyArea)
-        kbRoot.addView(scanPanel, LinearLayout.LayoutParams(-1, dp(228)))
+        kbRoot.addView(scanPanel, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_panel_height)))
         extraPanel = NoDragFrame(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#202124"))
+            setBackgroundColor(color(R.color.kb_bg))
         }
-        kbRoot.addView(extraPanel, LinearLayout.LayoutParams(-1, dp(228)))
+        kbRoot.addView(extraPanel, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_panel_height)))
         render()
         showCands()
         return kbRoot
@@ -599,15 +617,17 @@ class ImeService : InputMethodService(), LifecycleOwner {
         TextView(this).apply {
             text = t
             textSize = size
-            val darkBg = when (bg.uppercase()) {
-                "#FFFFFF" -> "#4A4A4A"
-                "#D0D0D0", "#EDEDED", "#FFF3C4" -> "#343638"
-                else -> bg
+            val backgroundColor = uiColor(bg)
+            val textColor = when {
+                bg.equals("#07C160", ignoreCase = true) -> color(R.color.kb_text_on_accent)
+                bg.equals("#4A4A4A", ignoreCase = true) -> color(R.color.kb_text_on_accent)
+                fg == Color.GRAY || fg == Color.LTGRAY -> color(R.color.kb_text_secondary)
+                else -> color(R.color.kb_text_primary)
             }
-            setTextColor(if (fg == Color.BLACK) Color.WHITE else if (fg == Color.GRAY) Color.LTGRAY else fg)
+            setTextColor(textColor)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.parseColor(darkBg))
+                setColor(backgroundColor)
                 cornerRadius = dp(6).toFloat()
             }
             setOnClickListener {
@@ -742,7 +762,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
     }
 
-    private fun add(row: LinearLayout, v: View, w: Float, h: Int = dp(50)) {
+    private fun add(row: LinearLayout, v: View, w: Float, h: Int = dimen(R.dimen.kb_compact_row_height)) {
         row.addView(v, LinearLayout.LayoutParams(0, h, w).apply {
             setMargins(dp(3), dp(3), dp(3), dp(3))
         })
@@ -772,7 +792,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         return FrameLayout(this).apply {
             val keyAnchor = this
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#4A4A4A"))
+                setColor(color(R.color.kb_key_bg_dark))
                 cornerRadius = dp(6).toFloat()
             }
             addView(TextView(this@ImeService).apply {
@@ -803,8 +823,8 @@ class ImeService : InputMethodService(), LifecycleOwner {
             var primaryOption: TextView? = null
             var secondaryOption: TextView? = null
             fun paintChoice() {
-                primaryOption?.setBackgroundColor(Color.parseColor(if (choiceIndex == 0) "#07C160" else "#343638"))
-                secondaryOption?.setBackgroundColor(Color.parseColor(if (choiceIndex == 1) "#07C160" else "#343638"))
+                primaryOption?.setBackgroundColor(uiColor(if (choiceIndex == 0) "#07C160" else "#343638"))
+                secondaryOption?.setBackgroundColor(uiColor(if (choiceIndex == 1) "#07C160" else "#343638"))
             }
             fun showChoices() {
                 if (secondary.isEmpty() || !touching || popup != null) return
@@ -812,7 +832,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                     orientation = LinearLayout.HORIZONTAL
                     setPadding(dp(3), dp(3), dp(3), dp(3))
                     background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#242629"))
+                        setColor(color(R.color.kb_popup_bg))
                         cornerRadius = dp(8).toFloat()
                     }
                 }
@@ -826,7 +846,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 content.addView(primaryOption, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
                 content.addView(secondaryOption, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
                 paintChoice()
-                val popupHeight = dp(50)
+                val popupHeight = dimen(R.dimen.kb_compact_row_height)
                 val choicesPopup = android.widget.PopupWindow(content, dp(112), popupHeight, false).apply {
                     setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
                     setTouchable(false)
@@ -1071,7 +1091,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             if (i == 1 && mode != 2) add(line, View(this), 0.5f, -1)
             if (i == 2) add(line, delKey(), 1.5f, -1)   // 刪除鍵固定在第三行最右邊
             // 固定每排高度，避免一般字母鍵盤隨輸入視窗可用高度而被垂直拉伸。
-            keyArea.addView(line, LinearLayout.LayoutParams(-1, dp(50)))
+            keyArea.addView(line, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_compact_row_height)))
         }
 
         val b = LinearLayout(this)
@@ -1113,12 +1133,12 @@ class ImeService : InputMethodService(), LifecycleOwner {
             }, 1.2f, -1)
             add(b, cell("⏎", 18f, "#07C160", Color.WHITE) { onEnter() }, 1.5f, -1)
         }
-        keyArea.addView(b, LinearLayout.LayoutParams(-1, dp(50)))
+        keyArea.addView(b, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_compact_row_height)))
     }
 
     /** 九宮格數字鍵盤：左邊常用標點，中間 1-9 + 0，右邊刪除／空格／確定。 */
     private fun numPage(): View {
-        val h = dp(54) * 4
+        val h = dimen(R.dimen.kb_stroke_key_height) * 4
         val wrap = LinearLayout(this)
 
         fun key(parent: LinearLayout, label: String, bg: String, w: Float,
@@ -1137,15 +1157,15 @@ class ImeService : InputMethodService(), LifecycleOwner {
         for (s in listOf("，", "。", "？", "！", "、", "：", "；", "（", "）", "…", "～")) {
             leftColumn.addView(
                 cell(s, 16f, "#FFFFFF", Color.BLACK) { commit(s) },
-                LinearLayout.LayoutParams(-1, dp(54)).apply {
-                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_stroke_key_height)).apply {
+                    setMargins(dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin))
                 }
             )
         }
         leftColumn.addView(
             cell("自訂", 14f, "#D0D0D0", Color.BLACK) { chooseStrokePunctuation() },
-            LinearLayout.LayoutParams(-1, dp(54)).apply {
-                setMargins(dp(3), dp(3), dp(3), dp(3))
+            LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_stroke_key_height)).apply {
+                setMargins(dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin))
             }
         )
         val left = object : ScrollView(this@ImeService) {
@@ -1201,10 +1221,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
             candBar.addView(TextView(this).apply {
                 text = "➜"
                 textSize = 14f
-                setTextColor(Color.parseColor("#8A8A8A"))
+                setTextColor(color(R.color.kb_hint))
                 gravity = Gravity.CENTER
                 setPadding(dp(8), 0, dp(2), 0)
-            }, LinearLayout.LayoutParams(-2, dp(46)))
+            }, LinearLayout.LayoutParams(-2, dimen(R.dimen.kb_candidate_height)))
         }
         for ((i, c) in cands.withIndex()) {
             // 關聯詞模式：候選顯示也去重（與提交去重一致）
@@ -1219,11 +1239,11 @@ class ImeService : InputMethodService(), LifecycleOwner {
             candBar.addView(TextView(this).apply {
                 text = display
                 textSize = 20f
-                setTextColor(if (i == 0) Color.parseColor("#07C160") else Color.WHITE)
+                setTextColor(if (i == 0) color(R.color.kb_accent) else color(R.color.kb_text_primary))
                 gravity = Gravity.CENTER
                 setPadding(dp(14), 0, dp(14), 0)
                 setOnClickListener { pick(c) }
-            }, LinearLayout.LayoutParams(-2, dp(46)))
+            }, LinearLayout.LayoutParams(-2, dimen(R.dimen.kb_candidate_height)))
         }
         updateTop()
     }
@@ -1308,10 +1328,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
         val punctuationList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (symbol in punctuation) {
             punctuationList.addView(cell(symbol, 19f, "#343638", Color.WHITE) { onPunc(symbol) },
-                LinearLayout.LayoutParams(-1, dp(38)).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
+                LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_punctuation_height)).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
         }
         punctuationList.addView(cell("自訂", 14f, "#343638", Color.WHITE) { chooseStrokePunctuation() },
-            LinearLayout.LayoutParams(-1, dp(38)).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
+            LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_punctuation_height)).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
         val left = object : ScrollView(this@ImeService) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -1351,9 +1371,9 @@ class ImeService : InputMethodService(), LifecycleOwner {
         })
         sideKey(right, "重輸") { clearComp() }
         sideKey(right, "😀") { openEmojiPanel(1) }
-        wrap.addView(left, LinearLayout.LayoutParams(0, dp(162), 0.75f))
-        wrap.addView(center, LinearLayout.LayoutParams(0, dp(162), 3.5f))
-        wrap.addView(right, LinearLayout.LayoutParams(0, dp(162), 0.85f))
+        wrap.addView(left, LinearLayout.LayoutParams(0, dimen(R.dimen.kb_stroke_panel_height), 0.75f))
+        wrap.addView(center, LinearLayout.LayoutParams(0, dimen(R.dimen.kb_stroke_panel_height), 3.5f))
+        wrap.addView(right, LinearLayout.LayoutParams(0, dimen(R.dimen.kb_stroke_panel_height), 0.85f))
         return wrap
     }
 
@@ -1400,7 +1420,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(6), dp(4), dp(6), dp(4))
-            setBackgroundColor(Color.parseColor("#202124"))
+            setBackgroundColor(color(R.color.kb_bg))
         }
         val title = TextView(this).apply {
             textSize = 15f
@@ -1420,7 +1440,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 text = symbol
                 textSize = 18f
                 setTextColor(Color.WHITE)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#07C160"))
+                buttonTintList = android.content.res.ColorStateList.valueOf(color(R.color.kb_accent))
                 isChecked = symbol in selected
                 setPadding(dp(10), 0, dp(8), 0)
                 setOnCheckedChangeListener { _, checked ->
@@ -1534,7 +1554,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private fun strokeDigitKey(label: String, digit: Char, shortAction: () -> Unit): View {
         val key = FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#4A4A4A"))
+                setColor(color(R.color.kb_key_bg_dark))
                 cornerRadius = dp(6).toFloat()
             }
             addView(TextView(this@ImeService).apply {
@@ -1874,7 +1894,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             text = if (rec) "⏹" else "🎤"
             scaleX = 1f
             scaleY = 1f
-            (background as? GradientDrawable)?.setColor(Color.parseColor(if (rec) "#E53935" else "#07C160"))
+            (background as? GradientDrawable)?.setColor(color(if (rec) R.color.kb_record else R.color.kb_accent))
         }
     }
 
@@ -1899,7 +1919,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                         openVoicePanel()
                     }
                 }
-            }, lp(0, dp(34), 1f, dp(3)))
+            }, lp(0, dimen(R.dimen.kb_small_button_height), 1f, dimen(R.dimen.kb_key_margin)))
         }
         head.addView(cell("返回", 13f, "#D0D0D0") { closePanel(); updateTop() }, lp(dp(54), dp(34), 0f, dp(3)))
         root.addView(head, lp(-1, dp(44)))
@@ -1914,7 +1934,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#07C160"))
+                setColor(color(R.color.kb_accent))
             }
             setOnClickListener { toggleRecording() }
         }
@@ -1929,10 +1949,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
         body.addView(voiceStatus, lp(-1, -2).apply { topMargin = dp(10) })
         root.addView(body, lp(-1, 0, 1f))
         val footer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        footer.addView(View(this@ImeService), lp(0, dp(46), 1f))
+        footer.addView(View(this@ImeService), lp(0, dimen(R.dimen.kb_toolbar_height), 1f))
         footer.addView(delKey(), lp(dp(62), dp(40), 0f, dp(3)))
         footer.addView(cell("⏎", 18f, "#07C160", Color.WHITE) { onEnter() }, lp(dp(70), dp(40), 0f, dp(3)))
-        root.addView(footer, lp(-1, dp(46)))
+        root.addView(footer, lp(-1, dimen(R.dimen.kb_footer_height)))
         openPanel(root)
     }
 
@@ -2092,8 +2112,8 @@ class ImeService : InputMethodService(), LifecycleOwner {
         productParams.weight = 0f
         productCandScroll.layoutParams = productParams
         val frameParams = (midFrame.layoutParams as? LinearLayout.LayoutParams)
-            ?: LinearLayout.LayoutParams(0, dp(46), 1f)
-        frameParams.height = dp(46)
+            ?: LinearLayout.LayoutParams(0, dimen(R.dimen.kb_toolbar_height), 1f)
+        frameParams.height = dimen(R.dimen.kb_toolbar_height)
         frameParams.weight = 1f
         midFrame.layoutParams = frameParams
         midFrame.requestLayout()
@@ -2102,7 +2122,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private fun keyH(): Int {
         if (::keyArea.isInitialized && keyArea.height > 0) lastKeyH = keyArea.height
-        return if (lastKeyH > 0) lastKeyH else dp(228)
+        return if (lastKeyH > 0) lastKeyH else dimen(R.dimen.kb_panel_height)
     }
 
     private fun openPanel(content: View) {
@@ -2143,7 +2163,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     }
 
     private fun roundBg(color: String) = GradientDrawable().apply {
-        setColor(Color.parseColor(color))
+        setColor(uiColor(color))
         cornerRadius = dp(6).toFloat()
     }
 
@@ -2356,7 +2376,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         bottom.addView(cell("返回", 15f, "#D0D0D0") { closePanel(); updateTop() }, lp(dp(70), dp(40), 0f, dp(3)))
         bottom.addView(View(this), lp(0, dp(40), 1f))
         bottom.addView(delKey(), lp(dp(70), dp(40), 0f, dp(3)))
-        root.addView(bottom, lp(-1, dp(46)))
+        root.addView(bottom, lp(-1, dimen(R.dimen.kb_footer_height)))
         openPanel(root)
     }
 
@@ -2509,7 +2529,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 contentDescription = "${match.name}，條碼後六碼 ${matchCode.takeLast(6)}"
                 setPadding(dp(12), 0, dp(12), 0)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#343638"))
+                    setColor(color(R.color.kb_key_bg))
                     cornerRadius = dp(6).toFloat()
                 }
                 setOnClickListener {
@@ -2629,10 +2649,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
         candBar.addView(TextView(this).apply {
             text = msg
             textSize = 13f
-            setTextColor(Color.parseColor("#D32F2F"))
+            setTextColor(color(R.color.kb_error))
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, dp(10), 0)
-        }, LinearLayout.LayoutParams(-2, dp(46)))
+        }, LinearLayout.LayoutParams(-2, dimen(R.dimen.kb_candidate_height)))
         notice = true
         updateTop()
         handler.postDelayed({ notice = false; showCands() }, 4000)

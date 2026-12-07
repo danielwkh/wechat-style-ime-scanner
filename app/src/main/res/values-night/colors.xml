@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kb_bg">#202124</color>
+    <color name="kb_bg_toolbar">#202124</color>
+    <color name="kb_key_bg">#303134</color>
+    <color name="kb_key_bg_pressed">#4A4D51</color>
+    <color name="kb_key_bg_special">#303134</color>
+    <color name="kb_key_bg_dark">#4A4A4A</color>
+    <color name="kb_popup_bg">#242629</color>
+    <color name="kb_text_primary">#FFFFFF</color>
+    <color name="kb_text_secondary">#B0B0B0</color>
+    <color name="kb_text_on_accent">#FFFFFF</color>
+    <color name="kb_accent">#07C160</color>
+    <color name="kb_accent_pressed">#06AD56</color>
+    <color name="kb_cand_bg">#202124</color>
+    <color name="kb_cand_text">#FFFFFF</color>
+    <color name="kb_cand_learned">#1B3D2A</color>
+    <color name="kb_hint">#8A8A8A</color>
+    <color name="kb_overlay">#66000000</color>
+    <color name="kb_record">#E53935</color>
+    <color name="kb_error">#D32F2F</color>
+    <color name="kb_camera_bg">#000000</color>
+</resources>
