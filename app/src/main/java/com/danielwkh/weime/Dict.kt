@@ -13,26 +13,59 @@ object Dict {
         m
     }
 
+    @Volatile private var assetLoaded = false
+    @Volatile private var pinyinMap: Map<String, List<String>> = emptyMap()
+
+    private fun loadPinyinAsset(ctx: Context) {
+        if (assetLoaded) return
+        synchronized(this) {
+            if (assetLoaded) return
+            val merged = LinkedHashMap<String, MutableList<String>>()
+            try {
+                ctx.applicationContext.assets.open("pinyin.tsv").bufferedReader().useLines { lines ->
+                    for (line in lines) {
+                        val parts = line.split('\t')
+                        if (parts.size < 2 || parts[0].isBlank()) continue
+                        val list = merged.getOrPut(parts[0]) { ArrayList() }
+                        for (word in parts.drop(1)) {
+                            if (word.isNotEmpty() && !list.contains(word)) list.add(word)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // asset 不存在時繼續使用內建 RAW 詞庫。
+            }
+            for ((code, words) in map) {
+                val list = merged.getOrPut(code) { ArrayList() }
+                for (word in words) if (!list.contains(word)) list.add(word)
+            }
+            pinyinMap = merged
+            assetLoaded = true
+        }
+    }
+
     fun lookup(ctx: Context, p: String): List<Pair<String, Int>> {
         if (p.isEmpty()) return emptyList()
+        loadPinyinAsset(ctx)
+        val source = pinyinMap
         val out = LinkedHashSet<Pair<String, Int>>()
-        map[p]?.sortedByDescending { CjEngine.freqOf(it) }?.forEach { out.add(it to p.length) }
-        map.keys.filter { it.length > p.length && it.startsWith(p) }
+        source[p]?.sortedByDescending { CjEngine.freqOf(it) }?.forEach { out.add(it to p.length) }
+        source.keys.filter { it.length > p.length && it.startsWith(p) }
             .sortedBy { it.length }
             .take(15)
             .forEach { k ->
-                map[k]!!.sortedByDescending { CjEngine.freqOf(it) }.take(3).forEach { out.add(it to p.length) }
+                source[k]!!.sortedByDescending { CjEngine.freqOf(it) }.take(3).forEach { out.add(it to p.length) }
             }
         if (out.isEmpty()) {
             for (n in p.length - 1 downTo 1) {
-                val c = map[p.substring(0, n)]
+                val c = source[p.substring(0, n)]
                 if (c != null) {
                     c.sortedByDescending { CjEngine.freqOf(it) }.forEach { out.add(it to n) }
                     break
                 }
             }
         }
-        val exact = map[p]?.toSet() ?: emptySet()
+        val exact = source[p]?.toSet() ?: emptySet()
         val user = UserFreq.scoreOf("0:$p")
         return out.toList().sortedWith(
             compareByDescending<Pair<String, Int>> { exact.contains(it.first) }
