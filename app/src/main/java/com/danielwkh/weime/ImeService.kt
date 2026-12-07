@@ -51,6 +51,8 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -1868,6 +1870,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     @Volatile private var discardVoice = false
     @Volatile private var voiceBusy = false
     @Volatile private var extendSilence = false
+    @Volatile private var voiceExecutor: ExecutorService? = null
     private var voiceStatus: TextView? = null
     private var voiceBtn: TextView? = null
     private val asrRelease = Runnable { Thread { Asr.release() }.start() }
@@ -1887,6 +1890,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         discardVoice = discard
         recording = false
         extendSilence = false
+        if (discard) voiceExecutor?.shutdownNow()
     }
 
     private fun setVoice(msg: String) { voiceStatus?.text = msg }
@@ -1989,18 +1993,25 @@ class ImeService : InputMethodService(), LifecycleOwner {
         discardVoice = false
         extendSilence = false
         recording = true
+        voiceBusy = false
         styleVoiceBtn(true)
         val pauseMs = prefs.getInt("vadPauseMs", 3000)
         val maxMs = prefs.getInt("vadMaxMs", 120000).coerceAtLeast(1000)
         val idleMs = prefs.getInt("vadIdleMs", 20000).coerceAtLeast(1000)
+        val executor = Executors.newSingleThreadExecutor()
+        voiceExecutor = executor
         setVoice(if (pauseMs > 0) "說話中…說完再按一下（停頓 ${pauseMs / 1000.0} 秒會自動結束）" else "說話中…說完再按一下（不會因停頓自動結束）")
         Thread {
             val pauseChunks = pauseMs / 100
             val idleChunks = idleMs / 100
             val maxN = sr / 1000 * maxMs
             val samples = FloatArray(maxN)
+            val previewList = mutableListOf<String>()
             var n = 0
-            val buf = ShortArray(sr / 10)          // 每塊 0.1 秒
+            var segStart = 0
+            var segSpeech = false
+            var segSilent = 0
+            val buf = ShortArray(sr / 10)
             var noise = 0.0
             var noiseSum = 0.0
             var noiseCount = 0
@@ -2009,6 +2020,31 @@ class ImeService : InputMethodService(), LifecycleOwner {
             var silent = 0
             var idle = 0
             var aboveCount = 0
+
+            fun submitSegment(from: Int, to: Int) {
+                if (to <= from || discardVoice) return
+                val segment = trimAndCompressSilence(samples.copyOfRange(from, to), 220.0)
+                if (segment.size < sr / 3) return
+                try {
+                    executor.submit {
+                        if (!discardVoice) {
+                            try {
+                                val text = Asr.transcribe(this, segment, asrLang()).trim()
+                                if (text.isNotEmpty()) {
+                                    previewList += text
+                                    val snapshot = previewList.joinToString("")
+                                    handler.post { if (!discardVoice) setVoice("辨識中…\n$snapshot") }
+                                }
+                            } catch (e: Throwable) {
+                                handler.post {
+                                    if (!discardVoice) setVoice("辨識失敗：${e.message ?: e.javaClass.simpleName}")
+                                }
+                            }
+                        }
+                    }
+                } catch (_: java.util.concurrent.RejectedExecutionException) { }
+            }
+
             try {
                 ar.startRecording()
                 while (recording && n < maxN) {
@@ -2036,9 +2072,12 @@ class ImeService : InputMethodService(), LifecycleOwner {
                                 speech = true
                                 silent = 0
                                 idle = 0
+                                segSpeech = true
+                                segSilent = 0
                             }
                         } else {
                             aboveCount = 0
+                            if (segSpeech) segSilent++
                             if (speech) {
                                 if (extendSilence) {
                                     extendSilence = false
@@ -2058,9 +2097,13 @@ class ImeService : InputMethodService(), LifecycleOwner {
                                 if (idle >= idleChunks) recording = false
                             }
                         }
-                        if (!speech) {
-                            noise = (noise * 0.99 + rms * 0.01).coerceIn(120.0, 2000.0)
-                        }
+                        if (!speech) noise = (noise * 0.99 + rms * 0.01).coerceIn(120.0, 2000.0)
+                    }
+                    if (segSpeech && (segSilent >= 4 || n - segStart >= sr * 8)) {
+                        submitSegment(segStart, n)
+                        segStart = n
+                        segSpeech = false
+                        segSilent = 0
                     }
                     val lvl = (rms / 3000.0).coerceIn(0.0, 1.0).toFloat()
                     handler.post { voiceBtn?.let { it.scaleX = 1f + lvl * 0.25f; it.scaleY = it.scaleX } }
@@ -2072,9 +2115,22 @@ class ImeService : InputMethodService(), LifecycleOwner {
             }
             recording = false
             extendSilence = false
-            val data = samples.copyOf(n)
-            val heard = speech
-            handler.post { onRecorded(data, heard) }
+            if (segSpeech && n > segStart) submitSegment(segStart, n)
+            voiceBusy = true
+            handler.post { styleVoiceBtn(false); setVoice("辨識中…") }
+            executor.shutdown()
+            try { executor.awaitTermination(10, TimeUnit.SECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+            voiceExecutor = null
+            val result = previewList.joinToString("")
+            handler.post {
+                voiceBusy = false
+                if (discardVoice) return@post
+                if (result.isBlank()) setVoice("沒聽到聲音，請再按一下重試")
+                else {
+                    commitVoice(result)
+                    scheduleAsrRelease()
+                }
+            }
         }.start()
     }
 
