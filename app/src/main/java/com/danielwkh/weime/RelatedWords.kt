@@ -27,6 +27,7 @@ object RelatedWords {
     fun isReady() = loaded
     fun hasIndex() = index.isNotEmpty()
 
+    @Synchronized
     fun load(ctx: Context) {
         if (tried) return
         val app = ctx.applicationContext

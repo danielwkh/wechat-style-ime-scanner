@@ -259,10 +259,14 @@ class ImeService : InputMethodService(), LifecycleOwner {
     /** 產生關聯詞候選；已使用過的詞會依本機累積頻率排前面。 */
     private fun relatedWordsFor(word: String): List<Pair<String, Int>> {
         if (word.isBlank()) return emptyList()
+        if (!RelatedWords.isReady()) RelatedWords.load(this)
         val out = ArrayList<Pair<String, Int>>()
         for (w in RelatedWords.related(word)) out.add(w to 0)
         return sortByUserFrequency(out).take(40)
     }
+
+    /** 第 3 組功能只在筆畫輸入法完成選字後顯示關聯詞。 */
+    private fun strokeRelatedActive() = mode == 0 && scheme == CjEngine.STROKE
 
     override fun onCreate() {
         super.onCreate()
@@ -1661,8 +1665,9 @@ class ImeService : InputMethodService(), LifecycleOwner {
             relatedTail = c.first
             ic?.commitText(conv(c.first), 1)
             comp.delete(0, minOf(c.second, comp.length))
-            if (comp.isEmpty()) {
-                // 整串拼音都送完了 → 直接進關聯詞模式，顯示下一層
+            if (comp.isEmpty() && strokeRelatedActive()) {
+                // 筆畫碼整串送完了 → 顯示以尾字接續的關聯詞
+                relatedTail = c.first
                 relatedCands = relatedWordsFor(c.first)
                 refresh()
             } else {
@@ -1682,9 +1687,15 @@ class ImeService : InputMethodService(), LifecycleOwner {
         } else w
         if (dedup.isNotEmpty()) ic?.commitText(conv(dedup), 1)
         // 下一輪仍以完整詞的尾字為錨字，例如「我們」的尾字「们」繼續找關聯詞
-        relatedTail = w
-        relatedCands = relatedWordsFor(w)
-        cands = relatedCands
+        if (strokeRelatedActive()) {
+            relatedTail = w
+            relatedCands = relatedWordsFor(w)
+            cands = relatedCands
+        } else {
+            relatedTail = ""
+            relatedCands = emptyList()
+            cands = emptyList()
+        }
         showCands()
     }
 
@@ -1701,10 +1712,16 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 recordWord(completed)
                 ic?.commitText(completed, 1)
                 comp.clear()
-                // 送出後直接進關聯詞模式，候選列顯示可接續的詞
-                relatedTail = completed
-                relatedCands = relatedWordsFor(completed)
-                cands = relatedCands
+                if (strokeRelatedActive()) {
+                    // 筆畫字完成後顯示可接續的關聯詞
+                    relatedTail = completed
+                    relatedCands = relatedWordsFor(completed)
+                    cands = relatedCands
+                } else {
+                    relatedTail = ""
+                    relatedCands = emptyList()
+                    cands = emptyList()
+                }
                 showCands()
             }
         }
@@ -1754,9 +1771,15 @@ class ImeService : InputMethodService(), LifecycleOwner {
             recordWord(completed)
             ic?.commitText(completed, 1)
             comp.clear()
-            relatedTail = completed
-            relatedCands = relatedWordsFor(completed)
-            cands = relatedCands
+            if (strokeRelatedActive()) {
+                relatedTail = completed
+                relatedCands = relatedWordsFor(completed)
+                cands = relatedCands
+            } else {
+                relatedTail = ""
+                relatedCands = emptyList()
+                cands = emptyList()
+            }
             showCands()
             return
         }
