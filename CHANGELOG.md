@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.9.27 — 2026-12-08
+
+### 移除無用權限
+
+- 列印功能移除後，藍牙（BLUETOOTH、BLUETOOTH_ADMIN、BLUETOOTH_SCAN、BLUETOOTH_CONNECT）與定位（ACCESS_FINE_LOCATION、ACCESS_COARSE_LOCATION）權限已完全沒有用途，一併移除。安裝時不會再顯示「位置」或「附近的裝置」。
+
 ## v2.9.26 — 2026-12-08
 
 ### 移除列印功能
