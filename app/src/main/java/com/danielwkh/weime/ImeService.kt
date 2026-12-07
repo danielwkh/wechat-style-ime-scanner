@@ -1867,6 +1867,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     @Volatile private var recording = false
     @Volatile private var discardVoice = false
     @Volatile private var voiceBusy = false
+    @Volatile private var extendSilence = false
     private var voiceStatus: TextView? = null
     private var voiceBtn: TextView? = null
     private val asrRelease = Runnable { Thread { Asr.release() }.start() }
@@ -1885,6 +1886,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private fun stopVoice(discard: Boolean) {
         discardVoice = discard
         recording = false
+        extendSilence = false
     }
 
     private fun setVoice(msg: String) { voiceStatus?.text = msg }
@@ -1944,6 +1946,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             setTextColor(Color.DKGRAY)
             gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener { if (recording) extendSilence = true }
         }
         body.addView(voiceBtn, lp(dp(84), dp(84)).apply { topMargin = dp(16) })
         body.addView(voiceStatus, lp(-1, -2).apply { topMargin = dp(10) })
@@ -1984,19 +1987,28 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
         handler.removeCallbacks(asrRelease)
         discardVoice = false
+        extendSilence = false
         recording = true
         styleVoiceBtn(true)
-        setVoice("說話中…說完再按一下（停頓 2 秒也會自動結束）")
+        val pauseMs = prefs.getInt("vadPauseMs", 3000)
+        val maxMs = prefs.getInt("vadMaxMs", 120000).coerceAtLeast(1000)
+        val idleMs = prefs.getInt("vadIdleMs", 20000).coerceAtLeast(1000)
+        setVoice(if (pauseMs > 0) "說話中…說完再按一下（停頓 ${pauseMs / 1000.0} 秒會自動結束）" else "說話中…說完再按一下（不會因停頓自動結束）")
         Thread {
-            val maxN = sr * 60
+            val pauseChunks = pauseMs / 100
+            val idleChunks = idleMs / 100
+            val maxN = sr / 1000 * maxMs
             val samples = FloatArray(maxN)
             var n = 0
             val buf = ShortArray(sr / 10)          // 每塊 0.1 秒
             var noise = 0.0
+            var noiseSum = 0.0
+            var noiseCount = 0
             var chunks = 0
             var speech = false
             var silent = 0
             var idle = 0
+            var aboveCount = 0
             try {
                 ar.startRecording()
                 while (recording && n < maxN) {
@@ -2012,13 +2024,43 @@ class ImeService : InputMethodService(), LifecycleOwner {
                     n += take
                     val rms = sqrt(sum / r)
                     chunks++
-                    if (chunks <= 3) {
-                        noise = maxOf(noise, rms)          // 開頭 0.3 秒當環境噪音
+                    if (chunks <= 5) {
+                        noiseSum += rms
+                        noiseCount++
+                        noise = maxOf(noiseSum / noiseCount, 120.0)
                     } else {
-                        val thr = maxOf(minOf(noise * 2.5, 1500.0), 400.0)
-                        if (rms > thr) { speech = true; silent = 0; idle = 0 }
-                        else if (speech) { silent++; if (silent >= 20) recording = false }   // 說話後停頓 2 秒
-                        else { idle++; if (idle >= 100) recording = false }                  // 10 秒沒說話
+                        val thr = (noise * 2.2).coerceIn(220.0, 2500.0)
+                        if (rms > thr) {
+                            aboveCount++
+                            if (aboveCount >= 2) {
+                                speech = true
+                                silent = 0
+                                idle = 0
+                            }
+                        } else {
+                            aboveCount = 0
+                            if (speech) {
+                                if (extendSilence) {
+                                    extendSilence = false
+                                    silent = 0
+                                } else {
+                                    silent++
+                                    val leftMs = (pauseChunks - silent) * 100
+                                    if (pauseChunks > 0 && leftMs in 1..1500) {
+                                        handler.post {
+                                            if (recording) setVoice("還有 %.1f 秒自動結束（撳畫面可繼續）".format(leftMs / 1000.0))
+                                        }
+                                    }
+                                    if (pauseChunks > 0 && silent >= pauseChunks) recording = false
+                                }
+                            } else {
+                                idle++
+                                if (idle >= idleChunks) recording = false
+                            }
+                        }
+                        if (!speech) {
+                            noise = (noise * 0.99 + rms * 0.01).coerceIn(120.0, 2000.0)
+                        }
                     }
                     val lvl = (rms / 3000.0).coerceIn(0.0, 1.0).toFloat()
                     handler.post { voiceBtn?.let { it.scaleX = 1f + lvl * 0.25f; it.scaleY = it.scaleX } }
@@ -2029,16 +2071,53 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 ar.release()
             }
             recording = false
+            extendSilence = false
             val data = samples.copyOf(n)
             val heard = speech
             handler.post { onRecorded(data, heard) }
         }.start()
     }
 
+    /** 去掉頭尾靜音；內部連續靜音最多保留 300ms，避免長停頓造成幻聽或漏字。 */
+    private fun trimAndCompressSilence(data: FloatArray, thr: Double): FloatArray {
+        if (data.isEmpty()) return data
+        val frame = Asr.SAMPLE_RATE / 50
+        val frames = data.size / frame
+        if (frames == 0) return data
+        val voiced = BooleanArray(frames)
+        for (f in 0 until frames) {
+            var sum = 0.0
+            val base = f * frame
+            for (i in 0 until frame) {
+                val v = data[base + i].toDouble()
+                sum += v * v
+            }
+            voiced[f] = sqrt(sum / frame) * 32768.0 > thr
+        }
+        val first = voiced.indexOfFirst { it }
+        if (first < 0) return FloatArray(0)
+        val last = voiced.indexOfLast { it }
+        val keepGapFrames = 15
+        val out = FloatArray((last - first + 1) * frame)
+        var write = 0
+        var f = first
+        var gap = 0
+        while (f <= last) {
+            if (voiced[f]) gap = 0 else gap++
+            if (gap <= keepGapFrames) {
+                System.arraycopy(data, f * frame, out, write, frame)
+                write += frame
+            }
+            f++
+        }
+        return out.copyOf(write)
+    }
+
     private fun onRecorded(data: FloatArray, heard: Boolean) {
         styleVoiceBtn(false)
         if (discardVoice) return
-        if (!heard || data.size < Asr.SAMPLE_RATE / 3) {
+        val trimmed = if (heard) trimAndCompressSilence(data, 220.0) else FloatArray(0)
+        if (!heard || trimmed.size < Asr.SAMPLE_RATE / 3) {
             setVoice("沒聽到聲音，請再按一下重試")
             return
         }
@@ -2047,7 +2126,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         val lang = asrLang()
         Thread {
             val text = try {
-                Asr.transcribe(this, data, lang)
+                Asr.transcribe(this, trimmed, lang)
             } catch (e: Throwable) {
                 handler.post {
                     voiceBusy = false
