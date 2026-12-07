@@ -140,7 +140,7 @@ object ProductDb {
 
     fun lookup(ctx: Context, code: String): String? = findMatches(ctx, code).singleOrNull()?.name
 
-    /** 取得唯一匹配或使用者指定商品的完整資料，供列印編輯器帶入欄位。 */
+    /** 取得唯一匹配或使用者指定商品的完整資料。 */
     fun lookupProduct(ctx: Context, code: String, selectedName: String? = null): Product? {
         val matches = findMatches(ctx, code)
         val match = if (selectedName == null) matches.singleOrNull()

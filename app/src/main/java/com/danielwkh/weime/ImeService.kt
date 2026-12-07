@@ -138,11 +138,6 @@ class KeyboardRoot(
 class ImeService : InputMethodService(), LifecycleOwner {
     companion object {
         @Volatile var pending: String? = null
-        private const val PRINT_BARCODE_KEY = "printBarcode"
-        private const val PRINT_NAME_KEY = "printName"
-        private const val PRINT_PRICE_KEY = "printPrice"
-        private const val PRINT_MEMBER_PRICE_KEY = "printMemberPrice"
-        private const val PRINT_NON_MEMBER_PRICE_KEY = "printNonMemberPrice"
     }
 
     private val registry = LifecycleRegistry(this)
@@ -398,7 +393,6 @@ class ImeService : InputMethodService(), LifecycleOwner {
             return t
         }
         tool("📷", 15f) { toggleScan() }
-        tool("🖨", 15f) { openPrintEditor() }
         scanClearBtn = scanClearTool()
         updateScanClearButton()
         fullCodeBtn = cell("", 10f, "#303134", Color.LTGRAY) {
@@ -2120,11 +2114,6 @@ class ImeService : InputMethodService(), LifecycleOwner {
         fullCodeBtn.setTextColor(if (fullCodeEnabled) Color.WHITE else Color.LTGRAY)
     }
 
-    private fun openPrintEditor() {
-        commitAll()
-        startActivity(Intent(this, PrintEditorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-
     private fun roundBg(color: String) = GradientDrawable().apply {
         setColor(Color.parseColor(color))
         cornerRadius = dp(6).toFloat()
@@ -2499,7 +2488,6 @@ class ImeService : InputMethodService(), LifecycleOwner {
                     choosingProduct = false
                     notice = false
                     showCands()
-                    // 使用所選商品的完整條碼，讓列印預覽及條碼下方文字取正確末六位。
                     onScanned(match.code, match.name)
                 }
             }, LinearLayout.LayoutParams(-1, dp(44)).apply { setMargins(dp(4), dp(1), dp(4), dp(1)) })
@@ -2627,7 +2615,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         stopScan()
         stopDelRepeat()
         // 候選商品的變碼後綴（例如 -1／-x）是商品資料的一部分，不能在輸出前刪掉。
-        // 一般相機掃描仍只接受數字條碼；列印資料則保存候選商品的完整原始碼。
+        // 一般相機掃描仍只接受數字條碼；候選商品的變碼後綴則完整保留。
         val fullCode = if (selectedName != null || code.contains('-')) {
             code.trim().filter { it.isDigit() || it == '-' || it.isLetter() }
         } else {
@@ -2636,14 +2624,6 @@ class ImeService : InputMethodService(), LifecycleOwner {
         var text = if (fullCodeEnabled) fullCode else fullCode.takeLast(6)
         val product = ProductDb.lookupProduct(this, code, selectedName)
         val productName = selectedName ?: product?.name
-        prefs.edit()
-            .putString(PRINT_BARCODE_KEY, fullCode)
-            .putString("printFullBarcode", fullCode)
-            .putString(PRINT_NAME_KEY, productName ?: "")
-            .putString(PRINT_PRICE_KEY, product?.price ?: "")
-            .putString(PRINT_MEMBER_PRICE_KEY, product?.memberPrice ?: "")
-            .putString(PRINT_NON_MEMBER_PRICE_KEY, product?.nonMemberPrice ?: "")
-            .apply()
         if (outName) {
             val name = productName
             if (name != null) text = name

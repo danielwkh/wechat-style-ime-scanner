@@ -12,7 +12,7 @@ android {
         targetSdk = 34
         // 由 GitHub Actions 依標籤自動帶入；本機編譯用預設值
         versionCode = (project.findProperty("vc") as String?)?.toIntOrNull() ?: 20
-        versionName = (project.findProperty("vn") as String?)?.toString() ?: "2.9.25"
+        versionName = (project.findProperty("vn") as String?)?.toString() ?: "2.9.26"
         ndk { abiFilters.add("arm64-v8a") }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -32,7 +32,6 @@ android {
 }
 
 dependencies {
-    implementation(files("libs/LPAPI-2026-10-21-R.jar"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.1")
     val camerax = "1.3.4"
