@@ -275,6 +275,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         fullCodeEnabled = prefs.getBoolean("fullCodeEnabled", false)
         simplified = prefs.getBoolean("simp", false)
         loadUserWordFreq()
+        UserFreq.load(this)
         loadClips()
         try { cm.addPrimaryClipChangedListener(clipListener) } catch (_: Exception) {}
         if (mode !in 0..3) mode = 0
@@ -1261,7 +1262,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             val r = CjEngine.lookup(this, scheme, comp.toString())
             missing = r.isEmpty() && comp.isNotEmpty() && !CjEngine.isReady(scheme)
             r
-        } else Dict.lookup(comp.toString())
+        } else Dict.lookup(this, comp.toString())
         cands = sortByUserFrequency(cands)
         showCands()
         if (missing && !cjWarned) {
@@ -1651,6 +1652,8 @@ class ImeService : InputMethodService(), LifecycleOwner {
     }
 
     private fun pick(c: Pair<String, Int>) {
+        val inputCode = comp.toString()
+        if (inputCode.isNotEmpty()) UserFreq.record(this, "$scheme:$inputCode", c.first)
         recordWord(c.first)
         val composing = comp.isNotEmpty()
         if (composing) {
@@ -1694,6 +1697,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             if (cands.isNotEmpty() && cands[0].second > 0) pick(cands[0])
             else {
                 val completed = compDisplay()
+                UserFreq.record(this, "$scheme:${comp}", completed)
                 recordWord(completed)
                 ic?.commitText(completed, 1)
                 comp.clear()
@@ -1746,6 +1750,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private fun onEnter() {
         if (comp.isNotEmpty()) {
             val completed = compDisplay()
+            UserFreq.record(this, "$scheme:${comp}", completed)
             recordWord(completed)
             ic?.commitText(completed, 1)
             comp.clear()

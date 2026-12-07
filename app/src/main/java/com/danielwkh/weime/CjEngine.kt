@@ -168,10 +168,7 @@ object CjEngine {
         return lo
     }
 
-    /**
-     * 回傳候選字（字，用掉的碼數）。先列「剛好吻合」的，再補以這串碼開頭的字，都依字頻排序；
-     * 最後把「有字頻的常用字」整體排到「沒有字頻的罕見字」前面，所以第一個候選一定是常用字。
-     */
+    /** 回傳候選字（字，用掉的碼數），順序為精確匹配、使用者常選、通用字頻。 */
     fun lookup(ctx: Context, scheme: Int, code: String): List<Pair<String, Int>> {
         if (code.isEmpty()) return emptyList()
         if (!tried) load(ctx)
@@ -204,11 +201,13 @@ object CjEngine {
         }
         out.addAll(extra)
 
-        var list: List<String> = out.toList()
-        if (hasFreq()) {
-            val (common, rare) = list.partition { (freq[it] ?: 0L) > 0L }
-            list = common + rare
-        }
+        val exact = map[code]?.toSet() ?: emptySet()
+        val user = UserFreq.scoreOf("$scheme:$code")
+        val list = out.toList().sortedWith(
+            compareByDescending<String> { exact.contains(it) }
+                .thenByDescending { user[it] ?: 0 }
+                .thenByDescending { freq[it] ?: 0L }
+        )
         return list.take(40).map { it to code.length }
     }
 }

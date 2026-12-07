@@ -1,5 +1,7 @@
 package com.danielwkh.weime
 
+import android.content.Context
+
 /** 簡易拼音詞庫。格式：每行「拼音 字/詞 字/詞 ...」。ü 用 v 輸入（nv、lv）。可自行擴充。 */
 object Dict {
     private val map: Map<String, List<String>> by lazy {
@@ -11,7 +13,7 @@ object Dict {
         m
     }
 
-    fun lookup(p: String): List<Pair<String, Int>> {
+    fun lookup(ctx: Context, p: String): List<Pair<String, Int>> {
         if (p.isEmpty()) return emptyList()
         val out = LinkedHashSet<Pair<String, Int>>()
         map[p]?.sortedByDescending { CjEngine.freqOf(it) }?.forEach { out.add(it to p.length) }
@@ -30,10 +32,13 @@ object Dict {
                 }
             }
         }
-        if (!CjEngine.hasFreq()) return out.take(40)
-        // 常用字優先：有字頻（或是詞組）的排前面，沒有字頻的罕見字排後面
-        val (common, rare) = out.toList().partition { it.first.length > 1 || CjEngine.freqOf(it.first) > 0L }
-        return (common + rare).take(40)
+        val exact = map[p]?.toSet() ?: emptySet()
+        val user = UserFreq.scoreOf("0:$p")
+        return out.toList().sortedWith(
+            compareByDescending<Pair<String, Int>> { exact.contains(it.first) }
+                .thenByDescending { user[it.first] ?: 0 }
+                .thenByDescending { CjEngine.freqOf(it.first) }
+        ).take(40)
     }
 
     /** 手寫詞庫的多字詞，依首字建索引（只建一次，查詢不必每次掃全部詞條）。 */
