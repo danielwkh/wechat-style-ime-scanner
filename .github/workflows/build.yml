@@ -38,7 +38,8 @@ jobs:
             VC=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
           elif [[ -n "$VERSION_NAME" ]]; then
             V="$VERSION_NAME"
-            VC="$GITHUB_RUN_NUMBER"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$V"
+            VC=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
           else
             V="0.0.${GITHUB_RUN_NUMBER}-dev"
             VC="$GITHUB_RUN_NUMBER"
