@@ -2,14 +2,17 @@ package com.danielwkh.weime
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 
 class SettingsActivity : Activity() {
     private lateinit var status: TextView
@@ -82,6 +85,65 @@ class SettingsActivity : Activity() {
         col.addView(asrStatus)
         asrBtn = Button(this).apply { setOnClickListener { onAsrClick() } }
         col.addView(asrBtn)
+
+        fun addVoiceChoiceGroup(title: String, key: String, defaultValue: Int, options: List<Pair<String, Int>>) {
+            col.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                setPadding(0, 28, 0, 8)
+            })
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val buttons = mutableListOf<TextView>()
+            fun refresh() {
+                val selected = kbPrefs.getInt(key, defaultValue)
+                options.forEachIndexed { index, (_, value) ->
+                    val button = buttons[index]
+                    val on = selected == value
+                    button.setTextColor(ContextCompat.getColor(this@SettingsActivity, if (on) R.color.kb_text_on_accent else R.color.kb_text_primary))
+                    button.background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 8f
+                        setColor(ContextCompat.getColor(this@SettingsActivity, if (on) R.color.kb_accent else R.color.kb_key_bg_special))
+                    }
+                }
+            }
+            options.forEach { (label, value) ->
+                val button = TextView(this).apply {
+                    text = label
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setPadding(8, 12, 8, 12)
+                    setOnClickListener {
+                        kbPrefs.edit().putInt(key, value).apply()
+                        refresh()
+                    }
+                }
+                buttons += button
+                row.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    setMargins(3, 0, 3, 0)
+                })
+            }
+            col.addView(row)
+            col.addView(TextView(this).apply {
+                text = "停頓時間越長，錄音越不容易被打斷，但也越容易收進背景噪音。"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
+                setPadding(0, 6, 0, 0)
+            })
+            refresh()
+        }
+
+        addVoiceChoiceGroup(
+            "停頓多久自動結束", "vadPauseMs", 3000,
+            listOf("2 秒" to 2000, "3 秒" to 3000, "5 秒" to 5000, "不自動" to 0)
+        )
+        addVoiceChoiceGroup(
+            "最長錄音時間", "vadMaxMs", 120000,
+            listOf("60 秒" to 60000, "120 秒" to 120000, "180 秒" to 180000)
+        )
+
         col.addView(Button(this).apply {
             text = "授權麥克風"
             setOnClickListener {
