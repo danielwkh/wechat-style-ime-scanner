@@ -47,4 +47,20 @@ class ProductMatcherTest {
         assertTrue(ProductMatcher.normalizeCode("000833-5") == null)
         assertEquals("833", ProductMatcher.normalizeCode("000833-1"))
     }
+
+    @Test
+    fun handlesBlankWhitespaceAndPunctuationOnlyInput() {
+        assertTrue(matcher.findMatches("").isEmpty())
+        assertTrue(matcher.findMatches("   \t\n").isEmpty())
+        assertTrue(matcher.findMatches("---").isEmpty())
+        assertEquals("833", ProductMatcher.normalizeCode(" 000833-1 "))
+    }
+
+    @Test
+    fun handlesVeryLongInputWithoutThrowingOrMatchingAccidentally() {
+        val longInput = "9".repeat(100_000)
+
+        assertTrue(matcher.findMatches(longInput).isEmpty())
+        assertTrue(ProductMatcher.normalizeCode(longInput) == null)
+    }
 }
