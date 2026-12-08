@@ -109,6 +109,7 @@ class ConservativeFallbackMatchStrategy(
     private fun boundedDistance(left: String, right: String, limit: Int): Int? {
         if (kotlin.math.abs(left.length - right.length) > limit) return null
         if (left == right) return 0
+        if (limit == 1) return distanceWithinOne(left, right)
 
         var previous = IntArray(right.length + 1) { it }
         for (i in left.indices) {
@@ -128,6 +129,44 @@ class ConservativeFallbackMatchStrategy(
             previous = current
         }
         return previous[right.length].takeIf { it <= limit }
+    }
+
+    /** 單一錯誤的常見路徑不建立矩陣，避免每筆商品產生暫時陣列。 */
+    private fun distanceWithinOne(left: String, right: String): Int? {
+        if (left.length == right.length) {
+            var differences = 0
+            for (i in left.indices) {
+                if (left[i] != right[i] && ++differences > 1) return null
+            }
+            return differences
+        }
+
+        val shorter: String
+        val longer: String
+        if (left.length + 1 == right.length) {
+            shorter = left
+            longer = right
+        } else if (right.length + 1 == left.length) {
+            shorter = right
+            longer = left
+        } else {
+            return null
+        }
+        var shortIndex = 0
+        var longIndex = 0
+        var skipped = false
+        while (shortIndex < shorter.length && longIndex < longer.length) {
+            if (shorter[shortIndex] == longer[longIndex]) {
+                shortIndex++
+                longIndex++
+            } else if (skipped) {
+                return null
+            } else {
+                skipped = true
+                longIndex++
+            }
+        }
+        return 1
     }
 }
 

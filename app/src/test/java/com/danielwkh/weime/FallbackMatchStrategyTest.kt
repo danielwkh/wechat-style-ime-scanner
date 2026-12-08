@@ -24,6 +24,12 @@ class FallbackMatchStrategyTest {
     }
 
     @Test
+    fun acceptsOneDigitDeletionOrInsertion() {
+        assertEquals("商品乙", matcher.findFallbackMatches("10000834").single().name)
+        assertEquals("商品乙", matcher.findFallbackMatches("1000000834").single().name)
+    }
+
+    @Test
     fun findsOneCharacterProductNameTypo() {
         val candidates = matcher.findFallbackMatches("蘋果紅大")
 
