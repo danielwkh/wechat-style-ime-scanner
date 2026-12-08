@@ -3,7 +3,6 @@ package com.danielwkh.weime
 import android.content.Context
 import android.net.Uri
 import java.io.File
-import java.util.LinkedHashMap
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.zip.ZipFile
@@ -13,21 +12,8 @@ import java.util.zip.ZipFile
  * 舊版只有兩欄的 products.tsv 仍可讀取；匯入 xlsx 時會自動找出條碼、名稱、售價及會員價欄位。
  */
 object ProductDb {
-    data class Product(
-        val name: String,
-        val price: String = "",
-        val memberPrice: String = "",
-        val nonMemberPrice: String = ""
-    )
-    @Volatile private var map: Map<String, Product>? = null
-    data class Match(
-        val code: String,
-        val name: String,
-        val price: String = "",
-        val memberPrice: String = "",
-        val nonMemberPrice: String = ""
-    )
-    private val matchCache = LinkedHashMap<String, List<Match>>()
+    @Volatile private var map: Map<String, ProductMatcher.Product>? = null
+    @Volatile private var productMatcher: ProductMatcher? = null
 
     class ImportResult(
         val count: Int, val added: Int, val updated: Int, val skipped: Int,
@@ -67,25 +53,18 @@ object ProductDb {
         "非會員價", "非会员价", "非會員價格", "非会员价格", "非會員售價", "非会员售价", "一般價", "一般价",
         "nonmemberprice", "non_member_price", "regularprice", "normalprice", "retailprice"
     )
-    private val CODE_PATTERN = Regex("^(\\d{4,14})(?:-[1-4])?$")
-
     private fun file(ctx: Context) = File(ctx.filesDir, "products.tsv")
 
     fun hasDatabase(ctx: Context): Boolean = file(ctx).let { it.isFile && it.length() > 0L }
 
-    /** 移除前導零與明確的 -1/-2/-3/-4 變體尾碼，不刪一般條碼的最後一位。 */
-    private fun codeBase(raw: String): String? {
-        val match = CODE_PATTERN.matchEntire(raw.trim()) ?: return null
-        return match.groupValues[1].trimStart('0')
-    }
+    private fun codeBase(raw: String): String? = ProductMatcher.normalizeCode(raw)
+    private fun isCode(v: String) = ProductMatcher.isCode(v)
+    private fun isTextual(v: String) = ProductMatcher.isTextual(v)
+    private fun isMoneyLike(v: String): Boolean = ProductMatcher.isMoneyLike(v)
 
-    private fun isCode(v: String) = codeBase(v) != null
-    private fun isTextual(v: String) = v.any { it.isLetter() }
-    private fun isMoneyLike(v: String): Boolean = v.trim().matches(Regex("^[€$¥£]?\\s*\\d+(?:[.,]\\d+)?\\s*$"))
-
-    private fun get(ctx: Context): Map<String, Product> {
+    private fun get(ctx: Context): Map<String, ProductMatcher.Product> {
         map?.let { return it }
-        val m = HashMap<String, Product>()
+        val m = HashMap<String, ProductMatcher.Product>()
         val f = file(ctx)
         if (f.exists()) {
             f.forEachLine { line ->
@@ -93,7 +72,7 @@ object ProductDb {
                 if (fields.size >= 2 && fields[0].isNotBlank()) {
                     val storedPrice = fields.getOrNull(2).orEmpty()
                     val storedNonMemberPrice = fields.getOrNull(4).orEmpty().ifBlank { storedPrice }
-                    m[fields[0]] = Product(
+                    m[fields[0]] = ProductMatcher.Product(
                         name = fields.getOrNull(1).orEmpty(),
                         price = storedPrice.ifBlank { storedNonMemberPrice },
                         memberPrice = fields.getOrNull(3).orEmpty(),
@@ -106,51 +85,20 @@ object ProductDb {
         return m
     }
 
+    private fun matcher(ctx: Context): ProductMatcher {
+        productMatcher?.let { return it }
+        return ProductMatcher(get(ctx)).also { productMatcher = it }
+    }
+
     fun count(ctx: Context): Int = get(ctx).size
 
-    /** 完整碼優先；否則以至少 6 位連續數字做包含匹配，依品名去重供唯一命中或選擇。 */
-    fun findMatches(ctx: Context, code: String): List<Match> {
-        val rawDigits = code.filter { it.isDigit() }
-        if (rawDigits.length < 6) return emptyList()
-        synchronized(matchCache) { matchCache[rawDigits]?.let { return it } }
-        val m = get(ctx)
-        val normalized = (codeBase(code) ?: rawDigits).trimStart('0')
-        val exact = m[normalized]
-        val result = if (exact != null) {
-            listOf(Match(normalized, exact.name, exact.price, exact.memberPrice, exact.nonMemberPrice))
-        } else {
-            val byName = LinkedHashMap<String, Match>()
-            val queries = listOf(rawDigits, normalized).distinct().filter { it.length >= 6 }
-            for ((key, product) in m) {
-                if (queries.any { key.contains(it) }) {
-                    byName.putIfAbsent(
-                        product.name,
-                        Match(key, product.name, product.price, product.memberPrice, product.nonMemberPrice)
-                    )
-                }
-            }
-            byName.values.sortedBy { it.name }
-        }
-        synchronized(matchCache) {
-            if (matchCache.size > 128) matchCache.clear()
-            matchCache[rawDigits] = result
-        }
-        return result
-    }
+    fun findMatches(ctx: Context, code: String): List<ProductMatcher.Match> = matcher(ctx).findMatches(code)
 
-    fun lookup(ctx: Context, code: String): String? = findMatches(ctx, code).singleOrNull()?.name
+    fun lookup(ctx: Context, code: String): String? = matcher(ctx).findMatches(code).singleOrNull()?.name
 
     /** 取得唯一匹配或使用者指定商品的完整資料。 */
-    fun lookupProduct(ctx: Context, code: String, selectedName: String? = null): Product? {
-        val matches = findMatches(ctx, code)
-        val match = if (selectedName == null) matches.singleOrNull()
-        else matches.firstOrNull { it.name == selectedName }
-        return match?.let {
-            val effectivePrice = it.price.ifBlank { it.nonMemberPrice }
-            val effectiveNonMemberPrice = it.nonMemberPrice.ifBlank { effectivePrice }
-            Product(it.name, effectivePrice, it.memberPrice, effectiveNonMemberPrice)
-        }
-    }
+    fun lookupProduct(ctx: Context, code: String, selectedName: String? = null): ProductMatcher.Product? =
+        matcher(ctx).lookupProduct(code, selectedName)
 
     /** 用工作表前幾十列判斷哪些欄是條碼、哪一欄是名稱；找不到就回傳 null。 */
     private fun detect(entry: String, sample: List<List<String>>): Plan? {
@@ -244,7 +192,7 @@ object ProductDb {
                 val plan = best ?: throw IllegalStateException("找不到商品資料：檔案裡需要有「條碼」和「名稱」類的欄位")
 
                 // 補全模式：保留原有商品庫，條碼和名稱都相同的略過，沒有的新增，條碼相同但名稱不同的更新名稱
-                val m = HashMap<String, Product>(get(ctx))
+                val m = HashMap<String, ProductMatcher.Product>(get(ctx))
                 val seen = HashSet<String>()
                 var added = 0
                 var updated = 0
@@ -268,7 +216,7 @@ object ProductDb {
                             val k = codeBase(code)
                             if (k != null) {
                                 if (k.isEmpty() || !seen.add(k)) continue   // 同一檔案內重複的條碼只處理第一次
-                                val product = Product(name, price, memberPrice, nonMemberPrice)
+                                val product = ProductMatcher.Product(name, price, memberPrice, nonMemberPrice)
                                 val old = m[k]
                                 when {
                                     old == null -> { m[k] = product; added++ }
@@ -295,7 +243,7 @@ object ProductDb {
                     Files.move(tmpOut.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
                 map = m
-                synchronized(matchCache) { matchCache.clear() }
+                productMatcher = ProductMatcher(m)
                 ImportResult(m.size, added, updated, skipped, plan.codeLabels, plan.nameLabel)
             }
         } finally {

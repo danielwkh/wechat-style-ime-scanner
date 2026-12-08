@@ -2704,13 +2704,13 @@ class ImeService : InputMethodService(), LifecycleOwner {
         handler.post { onScanned(v) }
     }
 
-    private fun acceptChoices(code: String, matches: List<ProductDb.Match>) {
+    private fun acceptChoices(code: String, matches: List<ProductMatcher.Match>) {
         if (scanDone || !scanning) return
         scanDone = true
         handler.post { showProductChoices(code, matches) }
     }
 
-    private fun showProductChoices(code: String, matches: List<ProductDb.Match>) {
+    private fun showProductChoices(code: String, matches: List<ProductMatcher.Match>) {
         stopScan()
         stopDelRepeat()
         productCandBar.removeAllViews()
