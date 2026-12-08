@@ -186,6 +186,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     @Volatile private var scanning = false
     @Volatile private var scanDone = false
     private var choosingProduct = false
+    private var fuzzyCandidates: List<FuzzyMatchCandidate> = emptyList()
     private val ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val ocrSeen = HashMap<String, Int>()
     private var scanStart = 0L
@@ -2591,6 +2592,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private fun startScan() {
         if (choosingProduct) {
             choosingProduct = false
+            fuzzyCandidates = emptyList()
             notice = false
             showCands()
         }
@@ -2661,10 +2663,28 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 val resolved = values.asSequence()
                     .map { it to ProductDb.findMatches(this, it) }
                     .firstOrNull { it.second.isNotEmpty() }
-                val v = if (outName) resolved?.first else values.firstOrNull()
+                val fuzzyResolved = if (resolved == null) {
+                    values.asSequence()
+                        .map { it to ProductDb.findFallbackMatches(this, it) }
+                        .firstOrNull { it.second.isNotEmpty() }
+                } else null
+                val v = resolved?.first ?: fuzzyResolved?.first ?: values.firstOrNull()
                 if (v != null) {
                     val matches = resolved?.second.orEmpty()
-                    if (matches.size > 1) acceptChoices(v, matches) else accept(v)
+                    if (matches.size > 1) {
+                        acceptChoices(v, matches)
+                    } else if (matches.size == 1) {
+                        accept(v)
+                    } else if (fuzzyResolved != null) {
+                        acceptFuzzyChoices(v, fuzzyResolved.second)
+                    } else if (outName) {
+                        if (now - lastLookupHint > 2000) {
+                            lastLookupHint = now
+                            setHint("讀到條碼但未找到可信商品，請繼續掃描…")
+                        }
+                    } else {
+                        accept(v)
+                    }
                     proxy.close()
                 } else {
                     if (outName && values.isNotEmpty() && now - lastLookupHint > 2000) {
@@ -2710,9 +2730,84 @@ class ImeService : InputMethodService(), LifecycleOwner {
         handler.post { showProductChoices(code, matches) }
     }
 
+    private fun acceptFuzzyChoices(code: String, candidates: List<FuzzyMatchCandidate>) {
+        if (scanDone || !scanning || candidates.isEmpty()) return
+        scanDone = true
+        handler.post { showFuzzyProductChoices(code, candidates) }
+    }
+
+    private fun showFuzzyProductChoices(code: String, candidates: List<FuzzyMatchCandidate>) {
+        stopScan()
+        stopDelRepeat()
+        fuzzyCandidates = candidates
+        productCandBar.removeAllViews()
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(4), 0)
+        }
+        header.addView(TextView(this).apply {
+            text = "可能是以下商品（${code.takeLast(6)}），請確認："
+            textSize = 13f
+            setTextColor(color(R.color.kb_text_secondary))
+            gravity = Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        header.addView(TextView(this).apply {
+            text = "取消"
+            textSize = 12f
+            setTextColor(color(R.color.kb_accent))
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            contentDescription = "取消模糊商品候選"
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener {
+                fuzzyCandidates = emptyList()
+                choosingProduct = false
+                notice = false
+                showCands()
+            }
+        }, LinearLayout.LayoutParams(-2, -1))
+        productCandBar.addView(header, LinearLayout.LayoutParams(-1, dp(30)))
+        for (candidate in candidates) {
+            productCandBar.addView(TextView(this).apply {
+                val origin = if (candidate.origin == FuzzyMatchOrigin.BARCODE_TYPO) "條碼容錯" else "品名容錯"
+                val score = (candidate.confidence * 100).toInt().coerceIn(0, 100)
+                text = "${candidate.name}\n$origin $score% · 後6碼 ${candidate.code.takeLast(6)}"
+                textSize = 12f
+                setTextColor(color(R.color.kb_text_primary))
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 2
+                isClickable = true
+                isFocusable = true
+                contentDescription = "${candidate.name}，$origin，信心 $score%，點擊確認"
+                setPadding(dp(12), 0, dp(12), 0)
+                background = GradientDrawable().apply {
+                    setColor(color(R.color.kb_key_bg))
+                    cornerRadius = dp(6).toFloat()
+                }
+                setOnClickListener { onFuzzyCandidateSelected(candidate) }
+            }, LinearLayout.LayoutParams(-1, dp(48)).apply {
+                setMargins(dp(4), dp(1), dp(4), dp(1))
+            })
+        }
+        choosingProduct = true
+        notice = true
+        updateTop()
+    }
+
+    private fun onFuzzyCandidateSelected(candidate: FuzzyMatchCandidate) {
+        if (!choosingProduct || fuzzyCandidates.none { it == candidate }) return
+        fuzzyCandidates = emptyList()
+        choosingProduct = false
+        notice = false
+        showCands()
+        onScanned(candidate.code, candidate.name)
+    }
+
     private fun showProductChoices(code: String, matches: List<ProductMatcher.Match>) {
         stopScan()
         stopDelRepeat()
+        fuzzyCandidates = emptyList()
         productCandBar.removeAllViews()
         productCandBar.addView(TextView(this).apply {
             text = "選擇商品："
@@ -2794,12 +2889,16 @@ class ImeService : InputMethodService(), LifecycleOwner {
             if (c.text.length !in 6..14) continue
             if (!barcodeAbove(bmp, c.r)) continue
             val matches = ProductDb.findMatches(this, c.text)
-            if (outName && matches.isEmpty()) continue
+            val fuzzy = if (matches.isEmpty()) ProductDb.findFallbackMatches(this, c.text) else emptyList()
+            if (outName && matches.isEmpty() && fuzzy.isEmpty()) continue
             val ok = gs1Ok(c.text)
             val n = (ocrSeen[c.text] ?: 0) + 1
             ocrSeen[c.text] = n
             if ((ok && n >= 2) || n >= 3) {
-                if (matches.size > 1) acceptChoices(c.text, matches) else accept(c.text)
+                if (matches.size > 1) acceptChoices(c.text, matches)
+                else if (matches.size == 1) accept(c.text)
+                else if (fuzzy.isNotEmpty()) acceptFuzzyChoices(c.text, fuzzy)
+                else accept(c.text)
                 return
             }
         }
