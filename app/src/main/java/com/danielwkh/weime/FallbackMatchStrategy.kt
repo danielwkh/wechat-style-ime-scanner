@@ -1,0 +1,140 @@
+package com.danielwkh.weime
+
+/** 模糊候選的來源，供 UI 決定顯示方式與是否要求確認。 */
+enum class FuzzyMatchOrigin {
+    BARCODE_TYPO,
+    PRODUCT_NAME
+}
+
+/**
+ * 模糊候選不會直接取代既有 Match。
+ * confidence 範圍為 0.0..1.0，數值越高代表編輯距離相對越小。
+ */
+data class FuzzyMatchCandidate(
+    val code: String,
+    val name: String,
+    val product: ProductMatcher.Product,
+    val origin: FuzzyMatchOrigin,
+    val editDistance: Int,
+    val confidence: Double
+)
+
+/**
+ * 後備匹配策略介面。策略只負責產生候選，不負責自動輸出或修改輸入框內容。
+ */
+fun interface FallbackMatchStrategy {
+    fun find(input: String, products: Map<String, ProductMatcher.Product>): List<FuzzyMatchCandidate>
+}
+
+/**
+ * 保守的單一錯誤原型：
+ * - 數字輸入使用條碼容錯，允許一個替換、插入或刪除。
+ * - 非數字輸入使用商品名稱容錯，允許一個編輯錯誤。
+ * - 預設最多回傳五個候選，並要求至少 0.75 信心分數。
+ */
+class ConservativeFallbackMatchStrategy(
+    private val maxEditDistance: Int = 1,
+    private val minConfidence: Double = 0.75,
+    private val maxResults: Int = 5
+) : FallbackMatchStrategy {
+    init {
+        require(maxEditDistance >= 1) { "maxEditDistance 必須至少為 1" }
+        require(minConfidence in 0.0..1.0) { "minConfidence 必須介乎 0.0 與 1.0" }
+        require(maxResults > 0) { "maxResults 必須大於 0" }
+    }
+
+    override fun find(
+        input: String,
+        products: Map<String, ProductMatcher.Product>
+    ): List<FuzzyMatchCandidate> {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty() || products.isEmpty()) return emptyList()
+
+        val digits = trimmed.filter { it.isDigit() }
+        val useBarcode = digits.length >= 6 && trimmed.all { it.isDigit() || it == '-' || it.isWhitespace() }
+        val candidates = if (useBarcode) {
+            findBarcodeCandidates(digits, products)
+        } else {
+            findNameCandidates(trimmed, products)
+        }
+        return candidates
+            .filter { it.confidence >= minConfidence }
+            .sortedWith(compareByDescending<FuzzyMatchCandidate> { it.confidence }.thenBy { it.name })
+            .take(maxResults)
+    }
+
+    private fun findBarcodeCandidates(
+        inputDigits: String,
+        products: Map<String, ProductMatcher.Product>
+    ): List<FuzzyMatchCandidate> {
+        return products.mapNotNull { (code, product) ->
+            val distance = boundedDistance(inputDigits, code, maxEditDistance) ?: return@mapNotNull null
+            candidate(code, product, FuzzyMatchOrigin.BARCODE_TYPO, distance, inputDigits.length, code.length)
+        }
+    }
+
+    private fun findNameCandidates(
+        input: String,
+        products: Map<String, ProductMatcher.Product>
+    ): List<FuzzyMatchCandidate> {
+        val normalizedInput = normalizeText(input)
+        if (normalizedInput.isEmpty()) return emptyList()
+        return products.mapNotNull { (code, product) ->
+            val normalizedName = normalizeText(product.name)
+            if (normalizedName.isEmpty()) return@mapNotNull null
+            val distance = boundedDistance(normalizedInput, normalizedName, maxEditDistance)
+                ?: return@mapNotNull null
+            candidate(code, product, FuzzyMatchOrigin.PRODUCT_NAME, distance, normalizedInput.length, normalizedName.length)
+        }
+    }
+
+    private fun candidate(
+        code: String,
+        product: ProductMatcher.Product,
+        origin: FuzzyMatchOrigin,
+        distance: Int,
+        inputLength: Int,
+        targetLength: Int
+    ): FuzzyMatchCandidate {
+        val scale = maxOf(inputLength, targetLength, 1)
+        val confidence = 1.0 - distance.toDouble() / scale
+        return FuzzyMatchCandidate(code, product.name, product, origin, distance, confidence)
+    }
+
+    private fun normalizeText(value: String): String = value
+        .lowercase()
+        .filterNot { it.isWhitespace() || it.isPunctuation() }
+
+    /** 計算有限編輯距離；超過上限時立即停止，避免模糊掃描耗用過多 CPU。 */
+    private fun boundedDistance(left: String, right: String, limit: Int): Int? {
+        if (kotlin.math.abs(left.length - right.length) > limit) return null
+        if (left == right) return 0
+
+        var previous = IntArray(right.length + 1) { it }
+        for (i in left.indices) {
+            val current = IntArray(right.length + 1)
+            current[0] = i + 1
+            var rowMinimum = current[0]
+            for (j in right.indices) {
+                val cost = if (left[i] == right[j]) 0 else 1
+                current[j + 1] = minOf(
+                    current[j] + 1,
+                    previous[j + 1] + 1,
+                    previous[j] + cost
+                )
+                rowMinimum = minOf(rowMinimum, current[j + 1])
+            }
+            if (rowMinimum > limit) return null
+            previous = current
+        }
+        return previous[right.length].takeIf { it <= limit }
+    }
+}
+
+private fun Char.isPunctuation(): Boolean = category == CharCategory.CONNECTOR_PUNCTUATION ||
+    category == CharCategory.DASH_PUNCTUATION ||
+    category == CharCategory.START_PUNCTUATION ||
+    category == CharCategory.END_PUNCTUATION ||
+    category == CharCategory.INITIAL_QUOTE_PUNCTUATION ||
+    category == CharCategory.FINAL_QUOTE_PUNCTUATION ||
+    category == CharCategory.OTHER_PUNCTUATION

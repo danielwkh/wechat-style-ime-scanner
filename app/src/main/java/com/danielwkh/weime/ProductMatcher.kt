@@ -29,6 +29,7 @@ class ProductMatcher(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Match>>): Boolean =
             size > MAX_CACHE_ENTRIES
     }
+    private val defaultFallbackStrategy: FallbackMatchStrategy = ConservativeFallbackMatchStrategy()
 
     /** 完整碼優先；否則以至少 6 位連續數字做包含匹配，依品名去重並排序。 */
     fun findMatches(code: String): List<Match> {
@@ -59,6 +60,18 @@ class ProductMatcher(
 
     /** 供單元測試確認快取有固定上限，不讓診斷或 UI 依賴此內部細節。 */
     internal fun cachedQueryCount(): Int = synchronized(matchCache) { matchCache.size }
+
+    /**
+     * 只有精確／部分匹配沒有結果時才產生模糊候選。
+     * 這個入口不會被掃描輸出流程自動呼叫，呼叫端必須自行顯示候選並要求確認。
+     */
+    fun findFallbackMatches(
+        input: String,
+        strategy: FallbackMatchStrategy = defaultFallbackStrategy
+    ): List<FuzzyMatchCandidate> {
+        if (findMatches(input).isNotEmpty()) return emptyList()
+        return strategy.find(input, products)
+    }
 
     /** 取得唯一匹配或使用者指定商品的完整資料。 */
     fun lookupProduct(code: String, selectedName: String? = null): Product? {
