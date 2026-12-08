@@ -2,8 +2,11 @@ package com.danielwkh.weime
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -24,6 +27,8 @@ class SettingsActivity : Activity() {
     private lateinit var asrBtn: Button
     private var asrBusy = false
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(Appearance.wrap(newBase))
     }
@@ -33,17 +38,28 @@ class SettingsActivity : Activity() {
         title = "設定"
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 96, 48, 48)
+            setPadding(dp(24), dp(48), dp(24), dp(24))
         }
         col.addView(TextView(this).apply {
             text = "中文輸入法（鍵盤的「拼／速／倉／筆」鍵依序切換已勾選的）"
             textSize = 20f
         })
         val kbPrefs = getSharedPreferences("kb", MODE_PRIVATE)
+        fun styleChoiceButton(button: TextView, label: String, selected: Boolean) {
+            button.text = if (selected) "✓ $label" else label
+            button.contentDescription = if (selected) "$label，已選取" else label
+            button.setTextColor(ContextCompat.getColor(this, if (selected) R.color.kb_text_on_accent else R.color.kb_text_primary))
+            val fill = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ContextCompat.getColor(this@SettingsActivity, if (selected) R.color.kb_accent else R.color.kb_key_bg_special))
+            }
+            val ripple = ContextCompat.getColor(this, if (selected) R.color.kb_accent_pressed else R.color.kb_key_bg_pressed)
+            button.background = RippleDrawable(ColorStateList.valueOf(ripple), fill, null)
+        }
         col.addView(TextView(this).apply {
             text = "鍵盤外觀"
             textSize = 20f
-            setPadding(0, 28, 0, 8)
+            setPadding(0, dp(28), 0, dp(8))
         })
         val appearanceRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -52,19 +68,15 @@ class SettingsActivity : Activity() {
         val appearanceButtons = mutableListOf<TextView>()
         val appearanceOptions = listOf(
             Appearance.FOLLOW_SYSTEM to "跟隨系統",
-            Appearance.LIGHT to "永遠淺色",
-            Appearance.DARK to "永遠深色"
+            Appearance.LIGHT to "淺色",
+            Appearance.DARK to "深色"
         )
         fun refreshAppearance() {
             val selected = Appearance.mode(this)
             appearanceOptions.forEachIndexed { index, (value, _) ->
                 val button = appearanceButtons[index]
                 val on = selected == value
-                button.setTextColor(ContextCompat.getColor(this, if (on) R.color.kb_text_on_accent else R.color.kb_text_primary))
-                button.background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 8f
-                    setColor(ContextCompat.getColor(this@SettingsActivity, if (on) R.color.kb_accent else R.color.kb_key_bg_special))
-                }
+                styleChoiceButton(button, appearanceOptions[index].second, on)
             }
         }
         appearanceOptions.forEach { (value, label) ->
@@ -72,7 +84,7 @@ class SettingsActivity : Activity() {
                 text = label
                 textSize = 14f
                 gravity = Gravity.CENTER
-                setPadding(8, 12, 8, 12)
+                setPadding(dp(8), dp(12), dp(8), dp(12))
                 setOnClickListener {
                     Appearance.save(this@SettingsActivity, value)
                     recreate()
@@ -80,7 +92,7 @@ class SettingsActivity : Activity() {
             }
             appearanceButtons += button
             appearanceRow.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                setMargins(3, 0, 3, 0)
+                setMargins(dp(3), 0, dp(3), 0)
             })
         }
         col.addView(appearanceRow)
@@ -88,7 +100,7 @@ class SettingsActivity : Activity() {
             text = "跟隨系統會依手機的淺色／深色模式切換；選擇後會立即套用到設定頁，鍵盤下次開啟時套用。"
             textSize = 12f
             setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
-            setPadding(0, 6, 0, 0)
+            setPadding(0, dp(6), 0, 0)
         })
         refreshAppearance()
         val schemeNames = listOf("拼音", "速成", "倉頡（五代）", "筆劃（橫豎撇點折）")
@@ -108,7 +120,7 @@ class SettingsActivity : Activity() {
         col.addView(TextView(this).apply {
             text = "速成／倉頡／筆劃的碼表來自 Rime（rime-cangjie、rime-stroke、rime-essay，LGPL），編譯時自動下載。"
             textSize = 13f
-            setPadding(0, 8, 0, 48)
+            setPadding(0, dp(8), 0, dp(48))
         })
         col.addView(TextView(this).apply {
             text = "商品庫"
@@ -116,7 +128,7 @@ class SettingsActivity : Activity() {
         })
         dbStatus = TextView(this).apply {
             textSize = 15f
-            setPadding(0, 16, 0, 8)
+            setPadding(0, dp(16), 0, dp(8))
             text = "商品庫：${ProductDb.count(this@SettingsActivity)} 筆（匯入會補全：相同的略過、沒有的新增）"
         }
         col.addView(dbStatus)
@@ -132,11 +144,11 @@ class SettingsActivity : Activity() {
         col.addView(TextView(this).apply {
             text = "離線語音輸入（粵語／普通話／英文）"
             textSize = 20f
-            setPadding(0, 64, 0, 0)
+            setPadding(0, dp(64), 0, 0)
         })
         asrStatus = TextView(this).apply {
             textSize = 15f
-            setPadding(0, 16, 0, 8)
+            setPadding(0, dp(16), 0, dp(8))
         }
         col.addView(asrStatus)
         asrBtn = Button(this).apply { setOnClickListener { onAsrClick() } }
@@ -146,7 +158,7 @@ class SettingsActivity : Activity() {
             col.addView(TextView(this).apply {
                 text = title
                 textSize = 16f
-                setPadding(0, 28, 0, 8)
+                setPadding(0, dp(28), 0, dp(8))
             })
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -155,14 +167,10 @@ class SettingsActivity : Activity() {
             val buttons = mutableListOf<TextView>()
             fun refresh() {
                 val selected = kbPrefs.getInt(key, defaultValue)
-                options.forEachIndexed { index, (_, value) ->
+                options.forEachIndexed { index, (label, value) ->
                     val button = buttons[index]
                     val on = selected == value
-                    button.setTextColor(ContextCompat.getColor(this@SettingsActivity, if (on) R.color.kb_text_on_accent else R.color.kb_text_primary))
-                    button.background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 8f
-                        setColor(ContextCompat.getColor(this@SettingsActivity, if (on) R.color.kb_accent else R.color.kb_key_bg_special))
-                    }
+                    styleChoiceButton(button, label, on)
                 }
             }
             options.forEach { (label, value) ->
@@ -170,7 +178,7 @@ class SettingsActivity : Activity() {
                     text = label
                     textSize = 14f
                     gravity = Gravity.CENTER
-                    setPadding(8, 12, 8, 12)
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
                     setOnClickListener {
                         kbPrefs.edit().putInt(key, value).apply()
                         refresh()
@@ -178,7 +186,7 @@ class SettingsActivity : Activity() {
                 }
                 buttons += button
                 row.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    setMargins(3, 0, 3, 0)
+                    setMargins(dp(3), 0, dp(3), 0)
                 })
             }
             col.addView(row)
@@ -186,7 +194,7 @@ class SettingsActivity : Activity() {
                 text = "停頓時間越長，錄音越不容易被打斷，但也越容易收進背景噪音。"
                 textSize = 12f
                 setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
-                setPadding(0, 6, 0, 0)
+                setPadding(0, dp(6), 0, 0)
             })
             refresh()
         }
@@ -216,11 +224,11 @@ class SettingsActivity : Activity() {
         col.addView(TextView(this).apply {
             text = "版本更新"
             textSize = 20f
-            setPadding(0, 64, 0, 0)
+            setPadding(0, dp(64), 0, 0)
         })
         status = TextView(this).apply {
             textSize = 16f
-            setPadding(0, 16, 0, 16)
+            setPadding(0, dp(16), 0, dp(16))
             text = "目前版本 ${Updater.currentVersion(this@SettingsActivity)}"
         }
         col.addView(status)
