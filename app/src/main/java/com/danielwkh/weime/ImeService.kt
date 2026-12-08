@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -148,6 +149,9 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private val registry = LifecycleRegistry(this)
     override val lifecycle: Lifecycle get() = registry
+    private var visualContext: Context? = null
+    private var visualNight = -1
+    private var inputViewNight = -1
 
     private var mode = 0            // 0 中文拼音, 1 英文, 2 符號, 3 九宮格數字
     private var lastLetterMode = 0
@@ -229,8 +233,18 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private val ic: InputConnection? get() = currentInputConnection
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun color(id: Int): Int = ContextCompat.getColor(this, id)
+    private fun color(id: Int): Int = ContextCompat.getColor(visualContext(), id)
     private fun dimen(id: Int): Int = resources.getDimensionPixelSize(id)
+
+    /** 讓既有輸入法服務也能在外觀設定或系統夜間模式改變後更新資源。 */
+    private fun visualContext(): Context {
+        val night = Appearance.effectiveNight(this)
+        if (visualContext == null || visualNight != night) {
+            visualNight = night
+            visualContext = Appearance.wrap(this)
+        }
+        return visualContext!!
+    }
 
     /** 將既有 cell 呼叫的色彩語意轉成可隨系統日夜模式變化的資源色。 */
     private fun uiColor(value: String): Int = when (value.uppercase()) {
@@ -331,6 +345,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     }
 
     override fun onCreateInputView(): View {
+        inputViewNight = Appearance.effectiveNight(this)
         kbRoot = KeyboardRoot(
             this, dp(18), dp(60),
             onStart = { cursorStart() },
@@ -594,12 +609,26 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        refreshAppearanceViewIfNeeded()
         if (!prefs.contains("outName") && ProductDb.hasDatabase(this)) {
             prefs.edit().putBoolean("outName", true).apply()
         }
         outName = prefs.getBoolean("outName", outName)
         if (::outBtn.isInitialized) outBtn.text = if (outName) "輸出名" else "輸出碼"
         checkClip()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::kbRoot.isInitialized) {
+            handler.post { refreshAppearanceViewIfNeeded() }
+        }
+    }
+
+    private fun refreshAppearanceViewIfNeeded() {
+        val next = Appearance.effectiveNight(this)
+        if (!::kbRoot.isInitialized || inputViewNight == next) return
+        setInputView(onCreateInputView())
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

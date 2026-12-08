@@ -2,6 +2,7 @@ package com.danielwkh.weime
 
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 
 /**
  * 鍵盤外觀設定：跟隨系統、永遠淺色或永遠深色。
@@ -28,12 +29,13 @@ object Appearance {
 
     fun wrap(base: Context): Context {
         val selected = mode(base)
-        if (selected == FOLLOW_SYSTEM) return base
         val configuration = Configuration(base.resources.configuration)
-        val night = if (selected == DARK) {
-            Configuration.UI_MODE_NIGHT_YES
-        } else {
-            Configuration.UI_MODE_NIGHT_NO
+        val night = when {
+            selected == DARK -> Configuration.UI_MODE_NIGHT_YES
+            selected == LIGHT -> Configuration.UI_MODE_NIGHT_NO
+            (Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES -> Configuration.UI_MODE_NIGHT_YES
+            else -> Configuration.UI_MODE_NIGHT_NO
         }
         configuration.uiMode = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
         return base.createConfigurationContext(configuration)
@@ -43,5 +45,15 @@ object Appearance {
         LIGHT -> "永遠淺色"
         DARK -> "永遠深色"
         else -> "跟隨系統"
+    }
+
+    /** 回傳目前真正使用的色彩資源分支：0＝淺色，1＝深色。 */
+    fun effectiveNight(context: Context): Int {
+        return when (mode(context)) {
+            DARK -> 1
+            LIGHT -> 0
+            else -> if ((Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES) 1 else 0
+        }
     }
 }
