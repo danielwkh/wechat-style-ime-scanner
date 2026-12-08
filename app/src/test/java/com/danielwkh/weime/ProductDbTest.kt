@@ -16,11 +16,11 @@ class ProductDbTest {
         val context = RuntimeEnvironment.getApplication() as Context
         val products = File(context.filesDir, "products.tsv")
         products.writeText(
-            """
-            833\t商品甲\t12.50\t10.00\t12.50
-            100000834\t商品乙\t20\t18\t20
-            200000834\t商品丙\t\t\t19.90
-            """.trimIndent() + "\n"
+            listOf(
+                listOf("833", "商品甲", "12.50", "10.00", "12.50"),
+                listOf("100000834", "商品乙", "20", "18", "20"),
+                listOf("200000834", "商品丙", "", "", "19.90")
+            ).joinToString("\n") { it.joinToString("\t") } + "\n"
         )
 
         val exact = ProductDb.findMatches(context, "000833-1")
