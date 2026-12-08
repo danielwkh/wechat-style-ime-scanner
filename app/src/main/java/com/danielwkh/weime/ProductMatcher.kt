@@ -24,7 +24,11 @@ class ProductMatcher(
         val nonMemberPrice: String = ""
     )
 
-    private val matchCache = LinkedHashMap<String, List<Match>>()
+    /** 只保留最近使用的 128 個數字查詢，避免長時間掃描造成快取無限增長。 */
+    private val matchCache = object : LinkedHashMap<String, List<Match>>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Match>>): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
 
     /** 完整碼優先；否則以至少 6 位連續數字做包含匹配，依品名去重並排序。 */
     fun findMatches(code: String): List<Match> {
@@ -48,11 +52,13 @@ class ProductMatcher(
         }
 
         synchronized(matchCache) {
-            if (matchCache.size > 128) matchCache.clear()
             matchCache[rawDigits] = result
         }
         return result
     }
+
+    /** 供單元測試確認快取有固定上限，不讓診斷或 UI 依賴此內部細節。 */
+    internal fun cachedQueryCount(): Int = synchronized(matchCache) { matchCache.size }
 
     /** 取得唯一匹配或使用者指定商品的完整資料。 */
     fun lookupProduct(code: String, selectedName: String? = null): Product? {
@@ -75,6 +81,7 @@ class ProductMatcher(
     )
 
     companion object {
+        private const val MAX_CACHE_ENTRIES = 128
         private val CODE_PATTERN = Regex("^(\\d{4,14})(?:-[1-4])?$")
         private val MONEY_PATTERN = Regex("^[€$¥£]?\\s*\\d+(?:[.,]\\d+)?\\s*$")
 

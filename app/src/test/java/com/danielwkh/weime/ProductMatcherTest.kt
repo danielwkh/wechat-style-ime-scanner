@@ -63,4 +63,13 @@ class ProductMatcherTest {
         assertTrue(matcher.findMatches(longInput).isEmpty())
         assertTrue(ProductMatcher.normalizeCode(longInput) == null)
     }
+
+    @Test
+    fun cacheNeverExceedsItsFixedEntryLimit() {
+        repeat(256) { index ->
+            matcher.findMatches((1_000_000 + index).toString())
+        }
+
+        assertEquals(128, matcher.cachedQueryCount())
+    }
 }
