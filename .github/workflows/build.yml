@@ -21,6 +21,15 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 9.9.3
+          validate-wrappers: false
+      - name: Generate official Gradle Wrapper
+        run: gradle wrapper --gradle-version 9.9.3 --gradle-distribution-sha256-sum 4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gradle-wrapper-9.9.3
+          path: gradle/wrapper/gradle-wrapper.jar
       - name: Fetch sherpa-onnx native libs
         run: bash scripts/fetch-sherpa.sh
       - name: Fetch Cangjie/Quick data
