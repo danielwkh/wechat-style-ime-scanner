@@ -142,6 +142,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
         @Volatile var pending: String? = null
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Appearance.wrap(newBase))
+    }
+
     private val registry = LifecycleRegistry(this)
     override val lifecycle: Lifecycle get() = registry
 

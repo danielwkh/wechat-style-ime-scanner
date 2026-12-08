@@ -1,6 +1,7 @@
 package com.danielwkh.weime
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -23,6 +24,10 @@ class SettingsActivity : Activity() {
     private lateinit var asrBtn: Button
     private var asrBusy = false
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Appearance.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "設定"
@@ -35,6 +40,57 @@ class SettingsActivity : Activity() {
             textSize = 20f
         })
         val kbPrefs = getSharedPreferences("kb", MODE_PRIVATE)
+        col.addView(TextView(this).apply {
+            text = "鍵盤外觀"
+            textSize = 20f
+            setPadding(0, 28, 0, 8)
+        })
+        val appearanceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val appearanceButtons = mutableListOf<TextView>()
+        val appearanceOptions = listOf(
+            Appearance.FOLLOW_SYSTEM to "跟隨系統",
+            Appearance.LIGHT to "永遠淺色",
+            Appearance.DARK to "永遠深色"
+        )
+        fun refreshAppearance() {
+            val selected = Appearance.mode(this)
+            appearanceOptions.forEachIndexed { index, (value, _) ->
+                val button = appearanceButtons[index]
+                val on = selected == value
+                button.setTextColor(ContextCompat.getColor(this, if (on) R.color.kb_text_on_accent else R.color.kb_text_primary))
+                button.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 8f
+                    setColor(ContextCompat.getColor(this@SettingsActivity, if (on) R.color.kb_accent else R.color.kb_key_bg_special))
+                }
+            }
+        }
+        appearanceOptions.forEach { (value, label) ->
+            val button = TextView(this).apply {
+                text = label
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(8, 12, 8, 12)
+                setOnClickListener {
+                    Appearance.save(this@SettingsActivity, value)
+                    recreate()
+                }
+            }
+            appearanceButtons += button
+            appearanceRow.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                setMargins(3, 0, 3, 0)
+            })
+        }
+        col.addView(appearanceRow)
+        col.addView(TextView(this).apply {
+            text = "跟隨系統會依手機的淺色／深色模式切換；選擇後會立即套用到設定頁，鍵盤下次開啟時套用。"
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
+            setPadding(0, 6, 0, 0)
+        })
+        refreshAppearance()
         val schemeNames = listOf("拼音", "速成", "倉頡（五代）", "筆劃（橫豎撇點折）")
         val schemeBits = kbPrefs.getInt("schemes2", kbPrefs.getInt("schemes", 7) or 8)
         for (i in 0..3) {
