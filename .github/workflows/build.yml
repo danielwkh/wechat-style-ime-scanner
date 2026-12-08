@@ -9,11 +9,15 @@ on:
         description: 'Optional app version name (for example 1.6)'
         required: false
         default: ''
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 permissions:
   contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -21,6 +25,20 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+      - name: Cache sherpa-onnx native libs
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs/arm64-v8a
+          key: sherpa-onnx-2.0.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch-sherpa.sh') }}
+      - name: Cache generated IME data
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/assets/cangjie5.base.dict.yaml
+            app/src/main/assets/freq.tsv
+            app/src/main/assets/stroke.tsv
+            app/src/main/assets/pinyin.tsv
+          key: ime-assets-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch-ime-data.sh') }}
       - name: Fetch sherpa-onnx native libs
         run: bash scripts/fetch-sherpa.sh
       - name: Fetch Cangjie/Quick data
