@@ -94,6 +94,9 @@ object ProductDb {
 
     fun findMatches(ctx: Context, code: String): List<ProductMatcher.Match> = matcher(ctx).findMatches(code)
 
+    fun findFallbackMatches(ctx: Context, code: String): List<FuzzyMatchCandidate> =
+        matcher(ctx).findFallbackMatches(code)
+
     fun lookup(ctx: Context, code: String): String? = matcher(ctx).findMatches(code).singleOrNull()?.name
 
     /** 取得唯一匹配或使用者指定商品的完整資料。 */
