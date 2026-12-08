@@ -501,7 +501,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         clipChip.addView(TextView(this).apply { text = "📋"; textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.LTGRAY) })
         clipChipText = TextView(this).apply {
             textSize = 17f
-            setTextColor(Color.WHITE)
+            setTextColor(color(R.color.kb_text_primary))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
@@ -2288,13 +2288,21 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private fun updateScanClearButton() {
         if (!::scanClearBtn.isInitialized) return
         scanClearBtn.text = if (scanClearEnabled) "清除\nON" else "保留\nOFF"
-        scanClearBtn.setTextColor(if (scanClearEnabled) Color.WHITE else Color.LTGRAY)
+        scanClearBtn.setTextColor(if (scanClearEnabled) color(R.color.kb_text_on_accent) else color(R.color.kb_text_primary))
+        scanClearBtn.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (scanClearEnabled) color(R.color.kb_accent) else color(R.color.kb_key_bg))
+        }
     }
 
     private fun updateFullCodeButton() {
         if (!::fullCodeBtn.isInitialized) return
         fullCodeBtn.text = if (fullCodeEnabled) "全碼\nON" else "全碼\nOFF"
-        fullCodeBtn.setTextColor(if (fullCodeEnabled) Color.WHITE else Color.LTGRAY)
+        fullCodeBtn.setTextColor(if (fullCodeEnabled) color(R.color.kb_text_on_accent) else color(R.color.kb_text_primary))
+        fullCodeBtn.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (fullCodeEnabled) color(R.color.kb_accent) else color(R.color.kb_key_bg))
+        }
     }
 
     private fun roundBg(color: String) = GradientDrawable().apply {
@@ -2647,7 +2655,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         productCandBar.addView(TextView(this).apply {
             text = "選擇商品："
             textSize = 13f
-            setTextColor(Color.LTGRAY)
+            setTextColor(color(R.color.kb_text_secondary))
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, dp(6), 0)
         }, LinearLayout.LayoutParams(-1, dp(28)))
@@ -2656,7 +2664,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 val matchCode = match.code.trim()
                 text = "${match.name}\n後6碼 ${matchCode.takeLast(6)}"
                 textSize = 12f
-                setTextColor(Color.WHITE)
+                setTextColor(color(R.color.kb_text_primary))
                 gravity = Gravity.CENTER_VERTICAL
                 maxLines = 2
                 isClickable = true
