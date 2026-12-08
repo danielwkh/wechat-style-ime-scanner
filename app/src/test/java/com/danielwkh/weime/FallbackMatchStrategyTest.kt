@@ -60,6 +60,17 @@ class FallbackMatchStrategyTest {
     }
 
     @Test
+    fun keepsOnlyTheBestConfiguredNumberOfCandidates() {
+        val products = listOf(834, 835, 837, 838, 839, 840).associate { suffix ->
+            "100000$suffix" to ProductMatcher.Product("商品$suffix")
+        }
+        val candidates = ProductMatcher(products).findFallbackMatches("100000836")
+
+        assertEquals(5, candidates.size)
+        assertEquals(listOf("商品834", "商品835", "商品837", "商品838", "商品839"), candidates.map { it.name })
+    }
+
+    @Test
     fun scoringWeightsCanPrioritizeLengthSimilarity() {
         val input = "1" + "0".repeat(98) + "6"
         val oneDigitShort = input.dropLast(1)

@@ -1,5 +1,7 @@
 package com.danielwkh.weime
 
+import java.util.PriorityQueue
+
 /** 模糊候選的來源，供 UI 決定顯示方式與是否要求確認。 */
 enum class FuzzyMatchOrigin {
     BARCODE_TYPO,
@@ -87,38 +89,31 @@ class ConservativeFallbackMatchStrategy(
         } else {
             findNameCandidates(trimmed, products)
         }
-        return candidates
-            .filter { it.confidence >= minConfidence }
-            .sortedWith(
-                compareByDescending<FuzzyMatchCandidate> { it.score }
-                    .thenByDescending { it.confidence }
-                    .thenBy { it.name }
-            )
-            .take(maxResults)
+        return retainTopCandidates(candidates)
     }
 
     private fun findBarcodeCandidates(
         inputDigits: String,
         products: Map<String, ProductMatcher.Product>
-    ): List<FuzzyMatchCandidate> {
+    ): Sequence<FuzzyMatchCandidate> = sequence {
         ensureIndexes(products)
-        val candidates = ArrayList<FuzzyMatchCandidate>()
         val minimumLength = maxOf(0, inputDigits.length - maxEditDistance)
         val maximumLength = inputDigits.length + maxEditDistance
         for (length in minimumLength..maximumLength) {
             for (entry in barcodeLengthIndex[length].orEmpty()) {
                 val distance = boundedDistance(inputDigits, entry.code, maxEditDistance) ?: continue
-                candidates += candidate(
-                    entry.code,
-                    entry.product,
-                    FuzzyMatchOrigin.BARCODE_TYPO,
-                    distance,
-                    inputDigits.length,
-                    entry.code.length
+                yield(
+                    candidate(
+                        entry.code,
+                        entry.product,
+                        FuzzyMatchOrigin.BARCODE_TYPO,
+                        distance,
+                        inputDigits.length,
+                        entry.code.length
+                    )
                 )
             }
         }
-        return candidates
     }
 
     private fun ensureIndexes(
@@ -142,11 +137,11 @@ class ConservativeFallbackMatchStrategy(
     private fun findNameCandidates(
         input: String,
         products: Map<String, ProductMatcher.Product>
-    ): List<FuzzyMatchCandidate> {
+    ): Sequence<FuzzyMatchCandidate> {
         val normalizedInput = normalizeText(input)
-        if (normalizedInput.isEmpty()) return emptyList()
+        if (normalizedInput.isEmpty()) return emptySequence()
         ensureIndexes(products)
-        return normalizedNameIndex.mapNotNull { entry ->
+        return normalizedNameIndex.asSequence().mapNotNull { entry ->
             if (entry.normalizedName.isEmpty()) return@mapNotNull null
             val distance = boundedDistance(normalizedInput, entry.normalizedName, maxEditDistance)
                 ?: return@mapNotNull null
@@ -159,6 +154,23 @@ class ConservativeFallbackMatchStrategy(
                 entry.normalizedName.length
             )
         }
+    }
+
+    /** 只保留最好的 maxResults 筆，避免大量商品時建立完整候選清單。 */
+    private fun retainTopCandidates(
+        candidates: Sequence<FuzzyMatchCandidate>
+    ): List<FuzzyMatchCandidate> {
+        val top = PriorityQueue<FuzzyMatchCandidate>(maxResults, candidateOrder.reversed())
+        for (candidate in candidates) {
+            if (candidate.confidence < minConfidence) continue
+            if (top.size < maxResults) {
+                top += candidate
+            } else if (candidateOrder.compare(candidate, top.peek()) < 0) {
+                top.poll()
+                top += candidate
+            }
+        }
+        return top.toList().sortedWith(candidateOrder)
     }
 
     private fun candidate(
@@ -254,6 +266,10 @@ class ConservativeFallbackMatchStrategy(
         val product: ProductMatcher.Product,
         val normalizedName: String
     )
+
+    private val candidateOrder = compareByDescending<FuzzyMatchCandidate> { it.score }
+        .thenByDescending { it.confidence }
+        .thenBy { it.name }
 }
 
 private fun Char.isPunctuation(): Boolean = category == CharCategory.CONNECTOR_PUNCTUATION ||
