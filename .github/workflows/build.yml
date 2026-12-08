@@ -22,7 +22,7 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: 8.14.8
+          gradle-version: 9.9.3
       - name: Fetch sherpa-onnx native libs
         run: bash scripts/fetch-sherpa.sh
       - name: Fetch Cangjie/Quick data
