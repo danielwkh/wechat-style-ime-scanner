@@ -7,8 +7,14 @@ import java.util.LinkedHashMap
  * 不讀取檔案、不依賴 Android，方便單元測試與日後重用。
  */
 class ProductMatcher(
-    private val products: Map<String, Product>
+    products: Map<String, Product>
 ) {
+    /** 複製輸入 Map，避免呼叫端原地修改商品資料後令匹配快取或索引過期。 */
+    private val products: Map<String, Product> = products.toMap()
+
+    /** 以每個條碼內的六位連續片段建立候選桶，保留既有任意位置 contains 語義。 */
+    private val barcodePrefixIndex: Map<String, List<IndexedProduct>> = buildBarcodePrefixIndex(this.products)
+
     data class Product(
         val name: String,
         val price: String = "",
@@ -44,11 +50,20 @@ class ProductMatcher(
         } else {
             val byName = LinkedHashMap<String, Match>()
             val queries = listOf(rawDigits, normalized).distinct().filter { it.length >= 6 }
-            for ((key, product) in products) {
-                if (queries.any { key.contains(it) }) {
-                    byName.putIfAbsent(product.name, product.toMatch(key))
+            val indexedCandidates = LinkedHashMap<String, IndexedProduct>()
+            for (query in queries) {
+                val bucket = barcodePrefixIndex[query.take(PREFIX_LENGTH)].orEmpty()
+                for (entry in bucket) {
+                    if (entry.code.contains(query)) {
+                        indexedCandidates.putIfAbsent(entry.code, entry)
+                    }
                 }
             }
+            indexedCandidates.values
+                .sortedBy { it.order }
+                .forEach { entry ->
+                    byName.putIfAbsent(entry.product.name, entry.product.toMatch(entry.code))
+                }
             byName.values.sortedBy { it.name }
         }
 
@@ -93,8 +108,33 @@ class ProductMatcher(
         nonMemberPrice = nonMemberPrice
     )
 
+    private fun buildBarcodePrefixIndex(
+        source: Map<String, Product>
+    ): Map<String, List<IndexedProduct>> {
+        val buckets = HashMap<String, MutableList<IndexedProduct>>()
+        source.entries.forEachIndexed { order, (code, product) ->
+            if (code.length < PREFIX_LENGTH) return@forEachIndexed
+            val prefixesInCode = HashSet<String>()
+            for (start in 0..code.length - PREFIX_LENGTH) {
+                prefixesInCode += code.substring(start, start + PREFIX_LENGTH)
+            }
+            for (prefix in prefixesInCode) {
+                buckets.getOrPut(prefix) { ArrayList() }
+                    .add(IndexedProduct(code, product, order))
+            }
+        }
+        return buckets.mapValues { (_, entries) -> entries.toList() }
+    }
+
+    private data class IndexedProduct(
+        val code: String,
+        val product: Product,
+        val order: Int
+    )
+
     companion object {
         private const val MAX_CACHE_ENTRIES = 128
+        private const val PREFIX_LENGTH = 6
         private val CODE_PATTERN = Regex("^(\\d{4,14})(?:-[1-4])?$")
         private val MONEY_PATTERN = Regex("^[€$¥£]?\\s*\\d+(?:[.,]\\d+)?\\s*$")
 

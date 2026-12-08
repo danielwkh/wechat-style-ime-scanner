@@ -33,6 +33,29 @@ class ProductMatcherTest {
     }
 
     @Test
+    fun partialMatchIndexStillFindsAQueryInTheMiddleOfABarcode() {
+        val indexedMatcher = ProductMatcher(
+            linkedMapOf(
+                "9912345677" to ProductMatcher.Product("中段條碼商品")
+            )
+        )
+
+        assertEquals(listOf("中段條碼商品"), indexedMatcher.findMatches("123456").map { it.name })
+    }
+
+    @Test
+    fun matcherUsesASnapshotWhenCallerMutatesTheOriginalMap() {
+        val source = linkedMapOf(
+            "123456" to ProductMatcher.Product("原始商品")
+        )
+        val snapshotMatcher = ProductMatcher(source)
+        source.clear()
+        source["123456"] = ProductMatcher.Product("外部修改商品")
+
+        assertEquals(listOf("原始商品"), snapshotMatcher.findMatches("123456").map { it.name })
+    }
+
+    @Test
     fun lookupUsesNonMemberPriceWhenRegularPriceIsBlank() {
         val product = matcher.lookupProduct("000834", "商品丙")
 

@@ -25,6 +25,13 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+      - name: Cache Maven local repository
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle', '**/*.gradle.kts', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-
       - name: Cache sherpa-onnx native libs
         uses: actions/cache@v5
         with:
@@ -65,10 +72,38 @@ jobs:
       - name: Compile
         run: |
           set -o pipefail
-          ./gradlew assembleDebug \
-            -Pvn=${{ steps.ver.outputs.name }} -Pvc=${{ steps.ver.outputs.code }} 2>&1 | tee /tmp/build.log
+          for attempt in 1 2 3; do
+            : > /tmp/build.log
+            if ./gradlew assembleDebug \
+              -Pvn=${{ steps.ver.outputs.name }} -Pvc=${{ steps.ver.outputs.code }} 2>&1 | tee /tmp/build.log; then
+              exit 0
+            fi
+            if ! grep -Eqi 'MavenArtifactFetcher|Could not (get|resolve)|Connection (reset| refused)|timed out|HTTP (429|5[0-9][0-9])|java\.io\.IOException' /tmp/build.log; then
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient dependency download failure; retrying in $((attempt * 10))s (attempt $((attempt + 1))/3)."
+              sleep $((attempt * 10))
+            fi
+          done
+          exit 1
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            : > /tmp/test.log
+            if ./gradlew testDebugUnitTest 2>&1 | tee /tmp/test.log; then
+              exit 0
+            fi
+            if ! grep -Eqi 'MavenArtifactFetcher|Could not (get|resolve)|Connection (reset| refused)|timed out|HTTP (429|5[0-9][0-9])|java\.io\.IOException' /tmp/test.log; then
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient dependency download failure; retrying in $((attempt * 10))s (attempt $((attempt + 1))/3)."
+              sleep $((attempt * 10))
+            fi
+          done
+          exit 1
       # 編譯失敗時把 Kotlin/Java 的實際錯誤訊息寫進 annotation，
       # 這樣在 Actions 頁面與 API 都看得到，不必下載完整 log。
       - name: Report compile errors

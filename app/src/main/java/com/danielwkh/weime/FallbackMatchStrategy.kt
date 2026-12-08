@@ -62,9 +62,10 @@ class ConservativeFallbackMatchStrategy(
     private val maxResults: Int = 5,
     private val scoringWeights: FuzzyMatchScoringWeights = FuzzyMatchScoringWeights()
 ) : FallbackMatchStrategy {
-    /** 條碼查詢會重用同一份商品 Map 的長度索引；商品庫更新時由 ProductMatcher 建立新策略／快照。 */
+    /** 條碼及名稱索引會重用同一份商品 Map 快照；商品庫更新時由 ProductMatcher 建立新策略／快照。 */
     private var indexedProducts: Map<String, ProductMatcher.Product>? = null
     private var barcodeLengthIndex: Map<Int, List<BarcodeEntry>> = emptyMap()
+    private var normalizedNameIndex: List<NameEntry> = emptyList()
 
     init {
         require(maxEditDistance >= 1) { "maxEditDistance 必須至少為 1" }
@@ -100,12 +101,12 @@ class ConservativeFallbackMatchStrategy(
         inputDigits: String,
         products: Map<String, ProductMatcher.Product>
     ): List<FuzzyMatchCandidate> {
-        val index = getBarcodeLengthIndex(products)
+        ensureIndexes(products)
         val candidates = ArrayList<FuzzyMatchCandidate>()
         val minimumLength = maxOf(0, inputDigits.length - maxEditDistance)
         val maximumLength = inputDigits.length + maxEditDistance
         for (length in minimumLength..maximumLength) {
-            for (entry in index[length].orEmpty()) {
+            for (entry in barcodeLengthIndex[length].orEmpty()) {
                 val distance = boundedDistance(inputDigits, entry.code, maxEditDistance) ?: continue
                 candidates += candidate(
                     entry.code,
@@ -120,19 +121,21 @@ class ConservativeFallbackMatchStrategy(
         return candidates
     }
 
-    private fun getBarcodeLengthIndex(
+    private fun ensureIndexes(
         products: Map<String, ProductMatcher.Product>
-    ): Map<Int, List<BarcodeEntry>> {
+    ) {
         synchronized(this) {
-            if (indexedProducts === products) return barcodeLengthIndex
+            if (indexedProducts === products) return
 
             val rebuilt = HashMap<Int, MutableList<BarcodeEntry>>()
+            val rebuiltNames = ArrayList<NameEntry>(products.size)
             for ((code, product) in products) {
                 rebuilt.getOrPut(code.length) { ArrayList() }.add(BarcodeEntry(code, product))
+                rebuiltNames += NameEntry(code, product, normalizeText(product.name))
             }
             barcodeLengthIndex = rebuilt.mapValues { (_, entries) -> entries.toList() }
+            normalizedNameIndex = rebuiltNames
             indexedProducts = products
-            return barcodeLengthIndex
         }
     }
 
@@ -142,12 +145,19 @@ class ConservativeFallbackMatchStrategy(
     ): List<FuzzyMatchCandidate> {
         val normalizedInput = normalizeText(input)
         if (normalizedInput.isEmpty()) return emptyList()
-        return products.mapNotNull { (code, product) ->
-            val normalizedName = normalizeText(product.name)
-            if (normalizedName.isEmpty()) return@mapNotNull null
-            val distance = boundedDistance(normalizedInput, normalizedName, maxEditDistance)
+        ensureIndexes(products)
+        return normalizedNameIndex.mapNotNull { entry ->
+            if (entry.normalizedName.isEmpty()) return@mapNotNull null
+            val distance = boundedDistance(normalizedInput, entry.normalizedName, maxEditDistance)
                 ?: return@mapNotNull null
-            candidate(code, product, FuzzyMatchOrigin.PRODUCT_NAME, distance, normalizedInput.length, normalizedName.length)
+            candidate(
+                entry.code,
+                entry.product,
+                FuzzyMatchOrigin.PRODUCT_NAME,
+                distance,
+                normalizedInput.length,
+                entry.normalizedName.length
+            )
         }
     }
 
@@ -237,6 +247,12 @@ class ConservativeFallbackMatchStrategy(
     private data class BarcodeEntry(
         val code: String,
         val product: ProductMatcher.Product
+    )
+
+    private data class NameEntry(
+        val code: String,
+        val product: ProductMatcher.Product,
+        val normalizedName: String
     )
 }
 
