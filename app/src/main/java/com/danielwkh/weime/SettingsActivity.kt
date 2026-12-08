@@ -108,7 +108,27 @@ class SettingsActivity : Activity() {
         for (i in 0..3) {
             col.addView(android.widget.CheckBox(this).apply {
                 text = schemeNames[i]
+                textSize = 16f
+                setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_primary))
                 isChecked = schemeBits and (1 shl i) != 0
+                minHeight = dp(48)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                buttonTintList = ColorStateList(
+                    arrayOf(
+                        intArrayOf(android.R.attr.state_checked),
+                        intArrayOf()
+                    ),
+                    intArrayOf(
+                        ContextCompat.getColor(this@SettingsActivity, R.color.kb_accent),
+                        ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary)
+                    )
+                )
+                background = RippleDrawable(
+                    ColorStateList.valueOf(ContextCompat.getColor(this@SettingsActivity, R.color.kb_key_bg_pressed)),
+                    null,
+                    null
+                )
                 setOnCheckedChangeListener { _, on ->
                     val cur = kbPrefs.getInt("schemes2", kbPrefs.getInt("schemes", 7) or 8)
                     kbPrefs.edit()
@@ -120,6 +140,7 @@ class SettingsActivity : Activity() {
         col.addView(TextView(this).apply {
             text = "速成／倉頡／筆劃的碼表來自 Rime（rime-cangjie、rime-stroke、rime-essay，LGPL），編譯時自動下載。"
             textSize = 13f
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
             setPadding(0, dp(8), 0, dp(48))
         })
         col.addView(TextView(this).apply {
