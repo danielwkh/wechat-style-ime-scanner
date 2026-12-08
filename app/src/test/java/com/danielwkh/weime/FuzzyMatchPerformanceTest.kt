@@ -9,7 +9,8 @@ class FuzzyMatchPerformanceTest {
     fun largeCatalogFuzzyMatchingStaysWithinCpuAndMemoryBudget() {
         val products = LinkedHashMap<String, ProductMatcher.Product>()
         repeat(20_000) { index ->
-            val code = "1${index.toString().padStart(11, '0')}"
+            val length = 8 + (index % 7)
+            val code = index.toString().padStart(length, '0')
             products[code] = ProductMatcher.Product("雜訊商品$index", "$index")
         }
         products["777777123456"] = ProductMatcher.Product("目標商品", "29.90", nonMemberPrice = "29.90")

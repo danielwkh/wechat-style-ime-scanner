@@ -7,8 +7,29 @@ enum class FuzzyMatchOrigin {
 }
 
 /**
+ * 模糊候選排序用權重。兩項權重會自動按總和正規化，方便日後在設定或零售商策略中調整。
+ * editSimilarityWeight 越高越偏重編輯距離，lengthSimilarityWeight 越高越偏重長度接近程度。
+ */
+data class FuzzyMatchScoringWeights(
+    val editSimilarityWeight: Double = 0.75,
+    val lengthSimilarityWeight: Double = 0.25
+) {
+    init {
+        require(editSimilarityWeight >= 0.0) { "editSimilarityWeight 不可為負數" }
+        require(lengthSimilarityWeight >= 0.0) { "lengthSimilarityWeight 不可為負數" }
+        require(editSimilarityWeight + lengthSimilarityWeight > 0.0) { "至少需要一項正權重" }
+    }
+
+    fun score(editSimilarity: Double, lengthSimilarity: Double): Double {
+        val total = editSimilarityWeight + lengthSimilarityWeight
+        return (editSimilarity * editSimilarityWeight + lengthSimilarity * lengthSimilarityWeight) / total
+    }
+}
+
+/**
  * 模糊候選不會直接取代既有 Match。
  * confidence 範圍為 0.0..1.0，數值越高代表編輯距離相對越小。
+ * score 是依可調權重計算的排序分數，範圍同樣為 0.0..1.0。
  */
 data class FuzzyMatchCandidate(
     val code: String,
@@ -16,7 +37,8 @@ data class FuzzyMatchCandidate(
     val product: ProductMatcher.Product,
     val origin: FuzzyMatchOrigin,
     val editDistance: Int,
-    val confidence: Double
+    val confidence: Double,
+    val score: Double
 )
 
 /**
@@ -31,12 +53,19 @@ fun interface FallbackMatchStrategy {
  * - 數字輸入使用條碼容錯，允許一個替換、插入或刪除。
  * - 非數字輸入使用商品名稱容錯，允許一個編輯錯誤。
  * - 預設最多回傳五個候選，並要求至少 0.75 信心分數。
+ * - 候選排序預設以 75% 編輯距離相似度及 25% 長度相似度計分。
+ * - 條碼候選按商品條碼長度分桶，只查詢輸入長度 ± maxEditDistance 的分桶。
  */
 class ConservativeFallbackMatchStrategy(
     private val maxEditDistance: Int = 1,
     private val minConfidence: Double = 0.75,
-    private val maxResults: Int = 5
+    private val maxResults: Int = 5,
+    private val scoringWeights: FuzzyMatchScoringWeights = FuzzyMatchScoringWeights()
 ) : FallbackMatchStrategy {
+    /** 條碼查詢會重用同一份商品 Map 的長度索引；商品庫更新時由 ProductMatcher 建立新策略／快照。 */
+    private var indexedProducts: Map<String, ProductMatcher.Product>? = null
+    private var barcodeLengthIndex: Map<Int, List<BarcodeEntry>> = emptyMap()
+
     init {
         require(maxEditDistance >= 1) { "maxEditDistance 必須至少為 1" }
         require(minConfidence in 0.0..1.0) { "minConfidence 必須介乎 0.0 與 1.0" }
@@ -59,7 +88,11 @@ class ConservativeFallbackMatchStrategy(
         }
         return candidates
             .filter { it.confidence >= minConfidence }
-            .sortedWith(compareByDescending<FuzzyMatchCandidate> { it.confidence }.thenBy { it.name })
+            .sortedWith(
+                compareByDescending<FuzzyMatchCandidate> { it.score }
+                    .thenByDescending { it.confidence }
+                    .thenBy { it.name }
+            )
             .take(maxResults)
     }
 
@@ -67,9 +100,39 @@ class ConservativeFallbackMatchStrategy(
         inputDigits: String,
         products: Map<String, ProductMatcher.Product>
     ): List<FuzzyMatchCandidate> {
-        return products.mapNotNull { (code, product) ->
-            val distance = boundedDistance(inputDigits, code, maxEditDistance) ?: return@mapNotNull null
-            candidate(code, product, FuzzyMatchOrigin.BARCODE_TYPO, distance, inputDigits.length, code.length)
+        val index = getBarcodeLengthIndex(products)
+        val candidates = ArrayList<FuzzyMatchCandidate>()
+        val minimumLength = maxOf(0, inputDigits.length - maxEditDistance)
+        val maximumLength = inputDigits.length + maxEditDistance
+        for (length in minimumLength..maximumLength) {
+            for (entry in index[length].orEmpty()) {
+                val distance = boundedDistance(inputDigits, entry.code, maxEditDistance) ?: continue
+                candidates += candidate(
+                    entry.code,
+                    entry.product,
+                    FuzzyMatchOrigin.BARCODE_TYPO,
+                    distance,
+                    inputDigits.length,
+                    entry.code.length
+                )
+            }
+        }
+        return candidates
+    }
+
+    private fun getBarcodeLengthIndex(
+        products: Map<String, ProductMatcher.Product>
+    ): Map<Int, List<BarcodeEntry>> {
+        synchronized(this) {
+            if (indexedProducts === products) return barcodeLengthIndex
+
+            val rebuilt = HashMap<Int, MutableList<BarcodeEntry>>()
+            for ((code, product) in products) {
+                rebuilt.getOrPut(code.length) { ArrayList() }.add(BarcodeEntry(code, product))
+            }
+            barcodeLengthIndex = rebuilt.mapValues { (_, entries) -> entries.toList() }
+            indexedProducts = products
+            return barcodeLengthIndex
         }
     }
 
@@ -98,7 +161,9 @@ class ConservativeFallbackMatchStrategy(
     ): FuzzyMatchCandidate {
         val scale = maxOf(inputLength, targetLength, 1)
         val confidence = 1.0 - distance.toDouble() / scale
-        return FuzzyMatchCandidate(code, product.name, product, origin, distance, confidence)
+        val lengthSimilarity = 1.0 - kotlin.math.abs(inputLength - targetLength).toDouble() / scale
+        val score = scoringWeights.score(confidence, lengthSimilarity)
+        return FuzzyMatchCandidate(code, product.name, product, origin, distance, confidence, score)
     }
 
     private fun normalizeText(value: String): String = value
@@ -168,6 +233,11 @@ class ConservativeFallbackMatchStrategy(
         }
         return 1
     }
+
+    private data class BarcodeEntry(
+        val code: String,
+        val product: ProductMatcher.Product
+    )
 }
 
 private fun Char.isPunctuation(): Boolean = category == CharCategory.CONNECTOR_PUNCTUATION ||

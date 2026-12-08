@@ -53,6 +53,8 @@ flowchart LR
 
 `FuzzyMatchPerformanceTest` 以兩萬筆商品執行四十次單一數字錯誤查詢，限制測試時間為十秒，並在 GC 後檢查重複查詢的 retained heap 不超過 48 MiB。這是低階裝置的回歸警戒線，不取代實機 profiling。單一錯誤是預設路徑，因此策略使用無配置的線性距離檢查；只有將容錯距離調高時才使用有限 DP 計算。
 
+模糊條碼查詢會在第一次使用某個商品 Map 時建立 `條碼長度 → 候選商品` 的索引，之後重用索引。若輸入長度為 `L`、最大編輯距離為 `d`，只會檢查長度 `[L-d, L+d]` 的分桶；長度差超過 `d` 的商品不可能符合候選，因此不需要建立編輯距離矩陣或進行字元比較。這把單次查詢的候選掃描量由全部 `n` 筆縮小到相關長度分桶的 `b` 筆，距離計算成本為 O(b × 字串長度)。索引只保存條碼及既有商品物件的引用，不複製商品資料；`ProductDb` 重新載入時會建立新的 `ProductMatcher` 和策略，舊索引可隨舊 matcher 回收。策略預期接收的是商品 Map 快照，不應在同一個 matcher 生命週期內原地修改 Map。
+
 ## 擴充其他零售商的變碼規則
 
 目前 `normalizeCode` 把 `-1` 至 `-4` 視為共用基碼規則。其他零售商若使用不同格式，建議不要直接堆疊更多正則表達式，而是抽出規則介面，例如：
@@ -86,7 +88,21 @@ interface BarcodeVariantRule {
 
 原型透過 `ProductMatcher.findFallbackMatches` 暴露入口。它會先確認既有精確／部分匹配為空，才呼叫後備策略。原型預設只接受一次編輯錯誤，最多回傳五個候選，最低信心分數為 0.75。它只回傳候選資料，不會接觸 `ImeService` 或自動輸出。
 
-測試已覆蓋單一數字錯誤、商品名稱錯字、既有匹配優先及多個同分候選。下一步若要支援拼音或更複雜的零售商規則，應先定義輸入語言、正規化方式及可接受的誤選率，再新增策略實作。模糊候選可以顯示確認提示，但在完成離線測試及使用者確認前，不應接到 `ImeService` 的自動輸出流程。
+### 候選計分權重
+
+`ConservativeFallbackMatchStrategy` 使用 `FuzzyMatchScoringWeights` 將兩項相似度合併成排序用的 `score`：
+
+```text
+editSimilarity = 1 - editDistance / max(inputLength, targetLength, 1)
+lengthSimilarity = 1 - abs(inputLength - targetLength) / max(inputLength, targetLength, 1)
+score = (editSimilarity × editSimilarityWeight
+       + lengthSimilarity × lengthSimilarityWeight)
+       / (editSimilarityWeight + lengthSimilarityWeight)
+```
+
+預設權重為編輯距離 75%、長度相似度 25%，適合目前條碼單一錯誤的保守策略。`confidence` 仍保留作為最低接受門檻及 UI 信心顯示，不會因排序權重調整而放寬安全門檻。若某零售商的條碼長度非常固定，可以提高 `lengthSimilarityWeight`；若編輯位置及錯誤數更重要，則提高 `editSimilarityWeight`。權重必須是非負數，且總和大於零；排序先比較 `score`，再以 `confidence` 和商品名稱作穩定 tie-breaker。任何調整都應新增代表性候選排序測試，並維持精確／部分匹配優先及人工確認流程。
+
+測試已覆蓋單一數字錯誤、商品名稱錯字、既有匹配優先、多個同分候選及權重改變排序。下一步若要支援拼音或更複雜的零售商規則，應先定義輸入語言、正規化方式及可接受的誤選率，再新增策略實作。模糊候選可以顯示確認提示，但在完成離線測試及使用者確認前，不應接到 `ImeService` 的自動輸出流程。
 
 ## 使用者確認介面
 

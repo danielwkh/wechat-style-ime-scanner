@@ -58,4 +58,49 @@ class FallbackMatchStrategyTest {
         assertEquals(2, candidates.size)
         assertTrue(candidates.all { it.origin == FuzzyMatchOrigin.BARCODE_TYPO })
     }
+
+    @Test
+    fun scoringWeightsCanPrioritizeLengthSimilarity() {
+        val input = "1" + "0".repeat(98) + "6"
+        val oneDigitShort = input.dropLast(1)
+        val twoDigitTypo = String(input.toCharArray().apply {
+            set(size - 1, '7')
+            set(size - 2, '8')
+        })
+        val weightedMatcher = ProductMatcher(
+            linkedMapOf(
+                oneDigitShort to ProductMatcher.Product("長度差一位"),
+                twoDigitTypo to ProductMatcher.Product("同長度兩錯")
+            )
+        )
+
+        val defaultCandidates = weightedMatcher.findFallbackMatches(
+            input,
+            ConservativeFallbackMatchStrategy(maxEditDistance = 2)
+        )
+        val lengthWeightedCandidates = weightedMatcher.findFallbackMatches(
+            input,
+            ConservativeFallbackMatchStrategy(
+                maxEditDistance = 2,
+                scoringWeights = FuzzyMatchScoringWeights(
+                    editSimilarityWeight = 0.01,
+                    lengthSimilarityWeight = 0.99
+                )
+            )
+        )
+
+        assertEquals("長度差一位", defaultCandidates.first().name)
+        assertEquals("同長度兩錯", lengthWeightedCandidates.first().name)
+        assertTrue(lengthWeightedCandidates.first().score > lengthWeightedCandidates[1].score)
+    }
+
+    @Test
+    fun scoringWeightsRejectNegativeOrZeroTotalWeights() {
+        assertTrue(runCatching {
+            FuzzyMatchScoringWeights(editSimilarityWeight = -0.1, lengthSimilarityWeight = 1.0)
+        }.isFailure)
+        assertTrue(runCatching {
+            FuzzyMatchScoringWeights(editSimilarityWeight = 0.0, lengthSimilarityWeight = 0.0)
+        }.isFailure)
+    }
 }
