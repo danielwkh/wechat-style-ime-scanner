@@ -74,28 +74,8 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs "$APK"
           "$BT/zipalign" -c 4 "$APK" && echo "zipalign OK"
           "$BT/aapt2" dump badging "$APK" | head -8
-      - name: Verify related-word assets
-        run: |
-          APK=weime-${{ steps.ver.outputs.name }}.apk
-          # 關聯詞表若沒打包，功能會靜默退回 37 個手寫詞，所以這裡直接擋下來
-          unzip -l "$APK" | grep -E "assets/related\.tsv" || {
-            echo "ERROR: assets/related.tsv missing from APK"; exit 1; }
-          N=$(unzip -p "$APK" assets/related.tsv | wc -l)
-          echo "related.tsv anchors: $N"
-          test "$N" -gt 1000 || { echo "ERROR: related.tsv too small ($N anchors)"; exit 1; }
-          unzip -l "$APK" | grep -E "assets/(cangjie5\.base\.dict\.yaml|freq\.tsv|stroke\.tsv)"
-          unzip -l "$APK" | grep -E "assets/pinyin\.tsv" || {
-            echo "ERROR: assets/pinyin.tsv missing from APK"; exit 1; }
-          P=$(unzip -p "$APK" assets/pinyin.tsv)
-          test "${#P}" -lt 3145728 || { echo "ERROR: pinyin.tsv exceeds 3 MB"; exit 1; }
-          pairs=("nihao"$'\t'"你好" "xianggangren"$'\t'"香港人" "jintiantianqi"$'\t'"今天天氣")
-          for pair in "${pairs[@]}"; do
-            CODE=${pair%%$'\t'*}; WORD=${pair#*$'\t'}
-            printf '%s\n' "$P" | grep -q "^${CODE}[[:space:]].*${WORD}" || {
-              echo "ERROR: missing pinyin acceptance case ${CODE} -> ${WORD}"; exit 1; }
-          done
-          NI=$(printf '%s\n' "$P" | awk -F '\t' '$1 == "ni" { print NF - 1; exit }')
-          test "${NI:-0}" -ge 20 || { echo "ERROR: ni has fewer than 20 candidates"; exit 1; }
+      - name: Verify IME resources
+        run: bash scripts/verify-ime-assets.sh "weime-${{ steps.ver.outputs.name }}.apk"
       - uses: actions/upload-artifact@v7
         with:
           name: weime-apk
