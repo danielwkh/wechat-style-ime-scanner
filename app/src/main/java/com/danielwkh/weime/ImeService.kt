@@ -498,7 +498,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             visibility = View.GONE
             setPadding(dp(10), 0, 0, 0)
         }
-        clipChip.addView(TextView(this).apply { text = "📋"; textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.LTGRAY) })
+        clipChip.addView(TextView(this).apply { text = "📋"; textSize = 17f; gravity = Gravity.CENTER; setTextColor(color(R.color.kb_text_secondary)) })
         clipChipText = TextView(this).apply {
             textSize = 17f
             setTextColor(color(R.color.kb_text_primary))
@@ -510,11 +510,11 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
         clipChip.addView(clipChipText, LinearLayout.LayoutParams(0, -1, 1f))
         clipChip.addView(TextView(this).apply {
-            text = "∨"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.GRAY)
+            text = "∨"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(color(R.color.kb_text_secondary))
             setOnClickListener { openClipPanel() }
         }, LinearLayout.LayoutParams(dimen(R.dimen.kb_close_button_width), -1))
         clipChip.addView(TextView(this).apply {
-            text = "✕"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.GRAY)
+            text = "✕"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(color(R.color.kb_text_secondary))
             setOnClickListener { dismissClip() }
         }, LinearLayout.LayoutParams(dimen(R.dimen.kb_close_button_width), -1))
 
@@ -554,7 +554,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         scanPanel.addView(pv, FrameLayout.LayoutParams(-1, -1))
         scanPanel.addView(TextView(this).apply {
             text = "把條碼對準畫面"
-            setTextColor(Color.WHITE)
+            setTextColor(color(R.color.kb_text_on_accent))
             textSize = 14f
             gravity = Gravity.CENTER
             setBackgroundColor(color(R.color.kb_overlay))
@@ -779,7 +779,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         if (top.isEmpty()) return if (shift && mode == 1) ch.uppercaseChar().toString() else ch.toString()
         val s = android.text.SpannableString("$top\n${if (shift && mode == 1) ch.uppercaseChar() else ch}")
         s.setSpan(android.text.style.RelativeSizeSpan(0.55f), 0, top.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        s.setSpan(android.text.style.ForegroundColorSpan(Color.LTGRAY), 0, top.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s.setSpan(android.text.style.ForegroundColorSpan(color(R.color.kb_text_secondary)), 0, top.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return s
     }
 
@@ -800,14 +800,14 @@ class ImeService : InputMethodService(), LifecycleOwner {
             addView(TextView(this@ImeService).apply {
                 text = (if (shift) ch.uppercaseChar() else ch).toString()
                 textSize = 21f
-                setTextColor(Color.WHITE)
+                setTextColor(color(R.color.kb_text_on_accent))
                 gravity = Gravity.CENTER
                 translationY = -dp(2).toFloat()
             }, FrameLayout.LayoutParams(-1, -1))
             if (secondary.isNotEmpty()) addView(TextView(this@ImeService).apply {
                 text = secondary
                 textSize = 9f
-                setTextColor(Color.LTGRAY)
+                setTextColor(color(R.color.kb_text_secondary))
                 gravity = Gravity.TOP or Gravity.END
                 setPadding(0, dp(3), dp(6), 0)
             }, FrameLayout.LayoutParams(-1, -1))
@@ -825,8 +825,14 @@ class ImeService : InputMethodService(), LifecycleOwner {
             var primaryOption: TextView? = null
             var secondaryOption: TextView? = null
             fun paintChoice() {
-                primaryOption?.setBackgroundColor(uiColor(if (choiceIndex == 0) "#07C160" else "#343638"))
-                secondaryOption?.setBackgroundColor(uiColor(if (choiceIndex == 1) "#07C160" else "#343638"))
+                primaryOption?.apply {
+                    setBackgroundColor(uiColor(if (choiceIndex == 0) "#07C160" else "#343638"))
+                    setTextColor(color(if (choiceIndex == 0) R.color.kb_text_on_accent else R.color.kb_text_primary))
+                }
+                secondaryOption?.apply {
+                    setBackgroundColor(uiColor(if (choiceIndex == 1) "#07C160" else "#343638"))
+                    setTextColor(color(if (choiceIndex == 1) R.color.kb_text_on_accent else R.color.kb_text_primary))
+                }
             }
             fun showChoices() {
                 if (secondary.isEmpty() || !touching || popup != null) return
@@ -840,10 +846,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 }
                 val primary = if (mode == 1 && !shift) ch.uppercaseChar() else ch
                 primaryOption = TextView(this@ImeService).apply {
-                    text = primary.toString(); textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                    text = primary.toString(); textSize = 20f; setTextColor(color(R.color.kb_text_primary)); gravity = Gravity.CENTER
                 }
                 secondaryOption = TextView(this@ImeService).apply {
-                    text = secondary; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                    text = secondary; textSize = 20f; setTextColor(color(R.color.kb_text_primary)); gravity = Gravity.CENTER
                 }
                 content.addView(primaryOption, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
                 content.addView(secondaryOption, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
@@ -964,7 +970,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             addView(TextView(this@ImeService).apply {
                 text = altDigit.toString()
                 textSize = 10f
-                setTextColor(Color.LTGRAY)
+                setTextColor(color(R.color.kb_text_secondary))
                 gravity = Gravity.TOP or Gravity.END
                 setPadding(0, dp(4), dp(7), 0)
             }, FrameLayout.LayoutParams(-1, -1))
@@ -1426,7 +1432,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
         val title = TextView(this).apply {
             textSize = 15f
-            setTextColor(Color.WHITE)
+            setTextColor(color(R.color.kb_text_primary))
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), 0, dp(8), 0)
         }
@@ -1441,7 +1447,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             val item = android.widget.CheckBox(this).apply {
                 text = symbol
                 textSize = 18f
-                setTextColor(Color.WHITE)
+                setTextColor(color(R.color.kb_text_primary))
                 buttonTintList = android.content.res.ColorStateList.valueOf(color(R.color.kb_accent))
                 isChecked = symbol in selected
                 setPadding(dp(10), 0, dp(8), 0)
@@ -1467,7 +1473,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 row.addView(TextView(this).apply {
                     text = "☷"
                     textSize = 22f
-                    setTextColor(Color.LTGRAY)
+                    setTextColor(color(R.color.kb_text_secondary))
                     gravity = Gravity.CENTER
                     setOnTouchListener { _, event ->
                         val parentScroll = list.parent as? ScrollView
@@ -1562,13 +1568,13 @@ class ImeService : InputMethodService(), LifecycleOwner {
             addView(TextView(this@ImeService).apply {
                 text = label
                 textSize = if (label.length > 2) 18f else 25f
-                setTextColor(Color.WHITE)
+                setTextColor(color(R.color.kb_text_on_accent))
                 gravity = Gravity.CENTER
             }, FrameLayout.LayoutParams(-1, -1))
             addView(TextView(this@ImeService).apply {
                 text = digit.toString()
                 textSize = 10f
-                setTextColor(Color.LTGRAY)
+                setTextColor(color(R.color.kb_text_secondary))
                 gravity = Gravity.TOP or Gravity.END
                 setPadding(0, dp(4), dp(7), 0)
             }, FrameLayout.LayoutParams(-1, -1))
@@ -1673,7 +1679,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         s.setSpan(android.text.style.AlignmentSpan.Standard(center), 0, 2, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
         s.setSpan(android.text.style.AlignmentSpan.Standard(center), 2, 3, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
         s.setSpan(android.text.style.RelativeSizeSpan(0.55f), 2, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        s.setSpan(android.text.style.ForegroundColorSpan(Color.GRAY), 2, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s.setSpan(android.text.style.ForegroundColorSpan(color(R.color.kb_text_secondary)), 2, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return s
     }
 
@@ -1908,7 +1914,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(color(R.color.kb_popup_bg))
         }
         val langs = listOf("" to "自動", "yue" to "粵語", "zh" to "普通話", "en" to "English")
         for ((code, label) in langs) {
@@ -1917,7 +1923,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 text = label
                 textSize = 14f
                 gravity = Gravity.CENTER
-                setTextColor(if (sel) Color.WHITE else Color.BLACK)
+                setTextColor(color(if (sel) R.color.kb_text_on_accent else R.color.kb_text_primary))
                 background = roundBg(if (sel) "#07C160" else "#EDEDED")
                 setOnClickListener {
                     if (!recording && !voiceBusy) {
@@ -1947,7 +1953,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         voiceStatus = TextView(this).apply {
             text = "按一下開始說話"
             textSize = 14f
-            setTextColor(Color.DKGRAY)
+            setTextColor(color(R.color.kb_text_primary))
             gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), 0)
             setOnClickListener { if (recording) extendSilence = true }
@@ -2265,6 +2271,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         stopScan()
         commitAll()
         val h = keyH()
+        extraPanel.setBackgroundColor(color(R.color.kb_popup_bg))
         extraPanel.removeAllViews()
         extraPanel.layoutParams = LinearLayout.LayoutParams(-1, h)
         extraPanel.addView(content, FrameLayout.LayoutParams(-1, -1))
@@ -2394,10 +2401,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(color(R.color.kb_popup_bg))
         }
         head.addView(TextView(this).apply {
-            text = "剪貼板（點一下貼上）"; textSize = 14f; setTextColor(Color.BLACK)
+            text = "剪貼板（點一下貼上）"; textSize = 14f; setTextColor(color(R.color.kb_text_primary))
             setPadding(dp(12), 0, 0, 0)
         }, lp(0, dp(44), 1f))
         head.addView(cell("清空", 13f, "#EDEDED") {
@@ -2410,7 +2417,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(4)) }
         if (clips.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "還沒有複製過文字"; textSize = 14f; setTextColor(Color.GRAY)
+                text = "還沒有複製過文字"; textSize = 14f; setTextColor(color(R.color.kb_text_secondary))
                 gravity = Gravity.CENTER; setPadding(0, dp(40), 0, 0)
             })
         }
@@ -2422,7 +2429,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             row.addView(TextView(this).apply {
                 text = t.replace('\n', ' ')
                 textSize = 15f
-                setTextColor(Color.BLACK)
+                setTextColor(color(R.color.kb_text_primary))
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(dp(12), dp(8), dp(8), dp(8))
@@ -2434,7 +2441,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 }
             }, lp(0, -2, 1f))
             row.addView(TextView(this).apply {
-                text = "✕"; textSize = 15f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
+                text = "✕"; textSize = 15f; setTextColor(color(R.color.kb_text_secondary)); gravity = Gravity.CENTER
                 setOnClickListener {
                     clips.remove(t); saveClips()
                     if (clipSuggest == t) clipSuggest = null
@@ -2473,7 +2480,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private fun openEmojiPanel(tab: Int) {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val tabs = LinearLayout(this).apply { setBackgroundColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL }
+        val tabs = LinearLayout(this).apply { setBackgroundColor(color(R.color.kb_popup_bg)); gravity = Gravity.CENTER_VERTICAL }
         for ((i, label) in emojiTabs.withIndex()) {
             tabs.addView(TextView(this).apply {
                 text = label; textSize = 20f; gravity = Gravity.CENTER
@@ -2487,7 +2494,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(2), dp(2), dp(2)) }
         if (items.isEmpty()) {
             grid.addView(TextView(this).apply {
-                text = "還沒有最近使用的表情"; textSize = 14f; setTextColor(Color.GRAY)
+                text = "還沒有最近使用的表情"; textSize = 14f; setTextColor(color(R.color.kb_text_secondary))
                 gravity = Gravity.CENTER; setPadding(0, dp(40), 0, 0)
             })
         }
@@ -2515,7 +2522,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         sv.addView(grid)
         root.addView(sv, lp(-1, 0, 1f))
 
-        val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Color.WHITE) }
+        val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(color(R.color.kb_popup_bg)) }
         bottom.addView(cell("返回", 15f, "#D0D0D0") { closePanel(); updateTop() }, lp(dp(70), dp(40), 0f, dp(3)))
         bottom.addView(View(this), lp(0, dp(40), 1f))
         bottom.addView(delKey(), lp(dp(70), dp(40), 0f, dp(3)))
