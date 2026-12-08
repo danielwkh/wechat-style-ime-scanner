@@ -49,7 +49,7 @@ jobs:
       - name: Compile
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon \
+          gradle assembleDebug \
             -Pvn=${{ steps.ver.outputs.name }} -Pvc=${{ steps.ver.outputs.code }} 2>&1 | tee /tmp/build.log
       # 編譯失敗時把 Kotlin/Java 的實際錯誤訊息寫進 annotation，
       # 這樣在 Actions 頁面與 API 都看得到，不必下載完整 log。
