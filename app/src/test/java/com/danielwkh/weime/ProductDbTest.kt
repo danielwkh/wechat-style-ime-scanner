@@ -30,7 +30,7 @@ class ProductDbTest {
         assertEquals("12.50", exact.single().nonMemberPrice)
 
         val choices = ProductDb.findMatches(context, "000834")
-        assertEquals(listOf("商品乙", "商品丙"), choices.map { it.name })
+        assertEquals(listOf("商品丙", "商品乙"), choices.map { it.name })
         assertEquals("19.90", choices.first { it.name == "商品丙" }.nonMemberPrice)
 
         val selected = ProductDb.lookupProduct(context, "000834", "商品丙")
