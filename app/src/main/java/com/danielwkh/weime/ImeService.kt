@@ -173,9 +173,9 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private lateinit var scanBtn: TextView
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("kb", Context.MODE_PRIVATE) }
-    private val strokePunctuationOptions = listOf(
-        "7", "?", "+", "\\", "/", "-", "(", ")", ":", "!", "@", "#", "\$", "%", "&", "*", "=", "_", "'", "\"", ";", ",", ".", "，", "。", "？", "！", "、", "：", "；", "（", "）", "…", "～"
-    )
+    private val zhPunctuation = listOf("，", "。", "？", "！", "、", "：", "；", "（", "）", "「", "」", "【", "】", "…", "～")
+    private val enPunctuation = listOf(",", ".", "?", "!", ";", ":", "'", "\"", "(", ")", "[", "]", "-", "_", "@", "#", "&", "*", "/", "\\")
+    private val strokePunctuationOptions = (zhPunctuation + enPunctuation + listOf("+", "=", "\$", "%", "7")).distinct()
     private val strokePunctuationDefaults = strokePunctuationOptions.take(9)
     private val strokePunctuationKey = "strokePunctuation"
 
@@ -1103,7 +1103,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             keyArea.addView(strokeBottomRow())
             return
         }
-        val rows = if (mode == 2) listOf("1234567890", "@#\$%&*-+=/", "()「」_~…")
+        val rows = if (mode == 2) listOf("1234567890", "@#\$%&*-+=/", "()[]{}<>「」")
         else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         val zh = if (mode >= 2) lastLetterMode == 0 else mode == 0
 
@@ -1141,12 +1141,27 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 lastLetterMode = mode; mode = 3; render()
             }, 1.15f, -1)
             add(b, cell("😀", 18f, "#D0D0D0") { openEmojiPanel(1) }, 0.8f, -1)
-            add(b, cell(",", 20f, "#FFFFFF") { commit(",") }, 0.7f, -1)
+            add(b, cell(",", 20f, "#FFFFFF") { onPunc(",") }, 0.6f, -1)
+            add(b, cell(".", 20f, "#FFFFFF") { onPunc(".") }, 0.6f, -1)
             add(b, spaceKey("🎙", { commit(" ") }), 3.5f, -1)
             add(b, cell("英", 15f, "#D0D0D0") { mode = 0; scheme = enabledSchemes()[0]; shift = false; render() }, 1f, -1)
             add(b, cell("換行", 15f, "#07C160", Color.WHITE) { onEnter() }, 1.35f, -1)
         } else if (mode == 2) {
-            add(b, cell("ABC", 15f, "#D0D0D0") { mode = lastLetterMode; render(); showCands() }, 1.5f, -1)
+            add(b, cell("ABC", 15f, "#D0D0D0") { mode = lastLetterMode; render(); showCands() }, 1.15f, -1)
+            val punctuationStrip = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                val strip = LinearLayout(this@ImeService).apply {
+                    for (symbol in (zhPunctuation + enPunctuation).distinct()) {
+                        addView(cell(symbol, 17f, "#FFFFFF") { onPunc(symbol) },
+                            LinearLayout.LayoutParams(dp(42), -1).apply {
+                                setMargins(dp(2), dp(3), dp(2), dp(3))
+                            })
+                    }
+                }
+                addView(strip, FrameLayout.LayoutParams(-2, -1))
+            }
+            add(b, punctuationStrip, 5.2f, -1)
         } else {
             add(b, cell("符", 15f, "#D0D0D0") {
                 commitAll()
@@ -1195,7 +1210,8 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
         val leftColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // 左側標點固定單項高度，讓內容超出可視範圍後由 ScrollView 提供上下慣性捲動。
-        for (s in listOf("，", "。", "？", "！", "、", "：", "；", "（", "）", "…", "～")) {
+        // 從英文鍵盤進入時顯示 ASCII 標點；中文模式保留自訂標點並補上常用全形符號。
+        for (s in numericPunctuation()) {
             leftColumn.addView(
                 cell(s, 16f, "#FFFFFF", Color.BLACK) { commit(s) },
                 LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_stroke_key_height)).apply {
@@ -1448,6 +1464,12 @@ class ImeService : InputMethodService(), LifecycleOwner {
             }
         }
         return strokePunctuationDefaults
+    }
+
+    private fun numericPunctuation(): List<String> = if (lastLetterMode == 1) {
+        enPunctuation
+    } else {
+        (strokePunctuation() + zhPunctuation).distinct()
     }
 
     private fun saveStrokePunctuation(order: List<String>) {
