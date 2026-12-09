@@ -44,6 +44,8 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -373,6 +375,12 @@ class ImeService : InputMethodService(), LifecycleOwner {
             setBackgroundColor(color(R.color.kb_bg))
             onAnyTouch = { stopDelRepeat() }
         }
+        ViewCompat.setOnApplyWindowInsetsListener(kbRoot) { view, insets ->
+            val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, navigationBottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(kbRoot)
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -681,6 +689,28 @@ class ImeService : InputMethodService(), LifecycleOwner {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 setColor(backgroundColor)
+                cornerRadius = dp(6).toFloat()
+            }
+            setOnClickListener {
+                click()
+                saveState()
+            }
+        }
+
+    /** 底部模式鍵：不使用 compound drawable 或多行字型，避免123旁出現疊加三角形。 */
+    private fun bottomModeKey(label: String, click: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTextColor(color(R.color.kb_text_primary))
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(0, 0, 0, 0)
+            compoundDrawablePadding = 0
+            setCompoundDrawables(null, null, null, null)
+            tag = "ime_no_cursor_gesture"
+            background = GradientDrawable().apply {
+                setColor(color(R.color.kb_key_bg_special))
                 cornerRadius = dp(6).toFloat()
             }
             setOnClickListener {
@@ -1155,7 +1185,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
         val b = LinearLayout(this).apply { tag = "ime_no_cursor_gesture" }
         if (mode == 1) {
-            add(b, cell("123", 14f, "#D0D0D0") {
+            add(b, bottomModeKey("123") {
                 lastLetterMode = mode; mode = 3; render()
             }, 1.15f, -1)
             add(b, cell("😀", 18f, "#D0D0D0") { openEmojiPanel(1) }, 0.8f, -1)
@@ -1198,7 +1228,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             add(b, cell(comma, 20f, "#FFFFFF") { onPunc(comma) }, 1f, -1)
             add(b, spaceKey("空格"), 3f, -1)
             add(b, cell(period, 20f, "#FFFFFF") { onPunc(period) }, 1f, -1)
-            add(b, cell("123", 15f, "#D0D0D0") {
+            add(b, bottomModeKey("123") {
                 commitAll()
                 if (mode < 2) lastLetterMode = mode
                 mode = 3
@@ -1625,7 +1655,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private fun strokeBottomRow(): View {
         val row = LinearLayout(this).apply { tag = "ime_no_cursor_gesture" }
         add(row, cell("符號", 14f, "#343638") { commitAll(); mode = 2; render() }, 1.15f)
-        add(row, cell("123", 14f, "#343638") { commitAll(); lastLetterMode = 0; mode = 3; render() }, 1f)
+        add(row, bottomModeKey("123") { commitAll(); lastLetterMode = 0; mode = 3; render() }, 1f)
         add(row, spaceKey("🎙", { onSpace() }, altDigit = '0'), 3.4f)
         add(row, cell("筆", 16f, "#343638") { cycleLang() }, 1f)
         add(row, cell("換行", 14f, "#07C160", Color.WHITE) { onEnter() }, 1.2f)
