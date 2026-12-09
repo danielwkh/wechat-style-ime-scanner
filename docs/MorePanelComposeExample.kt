@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,6 +44,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** 可由 ImeService 持有的面板狀態。組字內容不放在這裡，避免面板重繪清掉輸入狀態。 */
 data class MorePanelState(
@@ -408,6 +420,186 @@ private fun AppearanceChoice.label(): String = when (this) {
     AppearanceChoice.SYSTEM -> "跟隨系統"
     AppearanceChoice.LIGHT -> "淺色"
     AppearanceChoice.DARK -> "深色"
+}
+
+enum class KeyboardBottomMode { CHINESE, ENGLISH, STROKE }
+
+/** 中文、英文、筆畫鍵盤共用的底部功能列。每個功能鍵均使用固定高度及統一內距。 */
+@Composable
+fun KeyboardBottomBar(
+    mode: KeyboardBottomMode,
+    onOpenSymbols: () -> Unit,
+    onOpenNumbers: () -> Unit,
+    onCycleChineseInput: () -> Unit,
+    onSwitchEnglish: () -> Unit,
+    onEnter: () -> Unit,
+    onSpace: () -> Unit,
+    onVoiceStart: () -> Unit,
+    onVoiceStop: () -> Unit,
+    onStrokeZero: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .padding(horizontal = 3.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        when (mode) {
+            KeyboardBottomMode.CHINESE -> {
+                BottomModeKey("符號", 1.15f, onOpenSymbols)
+                BottomModeKey("拼／速／倉／筆", 1.2f, onCycleChineseInput)
+                BottomPunctuationKey("，", 0.85f) { }
+                SpaceGestureKey(
+                    modifier = Modifier.weight(3f),
+                    label = "空格",
+                    onSpace = onSpace,
+                    onVoiceStart = onVoiceStart,
+                    onVoiceStop = onVoiceStop,
+                    onStrokeZero = null
+                )
+                BottomPunctuationKey("。", 0.85f) { }
+                BottomModeKey("123", 1.15f, onOpenNumbers)
+                BottomActionKey("換行", 1.35f, onEnter)
+            }
+            KeyboardBottomMode.ENGLISH -> {
+                BottomModeKey("123", 1.15f, onOpenNumbers)
+                BottomModeKey("表情", 0.9f) { }
+                BottomPunctuationKey(",", 0.75f) { }
+                BottomPunctuationKey(".", 0.75f) { }
+                SpaceGestureKey(
+                    modifier = Modifier.weight(3.5f),
+                    label = "空格",
+                    onSpace = onSpace,
+                    onVoiceStart = onVoiceStart,
+                    onVoiceStop = onVoiceStop,
+                    onStrokeZero = null
+                )
+                BottomModeKey("英", 1f, onSwitchEnglish)
+                BottomActionKey("換行", 1.35f, onEnter)
+            }
+            KeyboardBottomMode.STROKE -> {
+                BottomModeKey("符號", 1.15f, onOpenSymbols)
+                BottomModeKey("123", 1f, onOpenNumbers)
+                SpaceGestureKey(
+                    modifier = Modifier.weight(3.4f),
+                    label = "空格",
+                    onSpace = onSpace,
+                    onVoiceStart = onVoiceStart,
+                    onVoiceStop = onVoiceStop,
+                    onStrokeZero = onStrokeZero
+                )
+                BottomModeKey("筆", 1f, onCycleChineseInput)
+                BottomActionKey("換行", 1.2f, onEnter)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.BottomModeKey(label: String, weight: Float, onClick: () -> Unit) {
+    BottomKey(label, Modifier.weight(weight), onClick, emphasized = false)
+}
+
+@Composable
+private fun RowScope.BottomPunctuationKey(label: String, weight: Float, onClick: () -> Unit) {
+    BottomKey(label, Modifier.weight(weight), onClick, emphasized = false, textSize = 20.sp)
+}
+
+@Composable
+private fun RowScope.BottomActionKey(label: String, weight: Float, onClick: () -> Unit) {
+    BottomKey(label, Modifier.weight(weight), onClick, emphasized = true)
+}
+
+@Composable
+private fun BottomKey(
+    label: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    emphasized: Boolean,
+    textSize: androidx.compose.ui.unit.TextUnit = 15.sp
+) {
+    Surface(
+        modifier = modifier.height(44.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(6.dp),
+        color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(label, fontSize = textSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * 空白鍵互動規則：短按空格、長按語音、向上滑只在筆畫模式輸出0。
+ * 麥克風是長按狀態提示，不是短按動作；因此主標籤固定顯示「空格」。
+ */
+@Composable
+private fun RowScope.SpaceGestureKey(
+    modifier: Modifier,
+    label: String,
+    onSpace: () -> Unit,
+    onVoiceStart: () -> Unit,
+    onVoiceStop: () -> Unit,
+    onStrokeZero: (() -> Unit)?
+) {
+    val longPressMs = 450L
+    val swipeSlop = 24.dp
+    var voiceStarted by remember { mutableStateOf(false) }
+    var moved by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = modifier.height(44.dp).pointerInput(onStrokeZero) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                var dy = 0f
+                var released = false
+                var longPress: Job? = null
+                longPress = launch {
+                    delay(longPressMs)
+                    if (!moved) {
+                        voiceStarted = true
+                        onVoiceStart()
+                    }
+                }
+                while (!released) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull() ?: break
+                    dy += change.positionChange().y
+                    if (abs(dy) > swipeSlop.toPx()) moved = true
+                    if (!change.pressed) {
+                        released = true
+                        longPress.cancel()
+                        if (voiceStarted) {
+                            onVoiceStop()
+                        } else if (onStrokeZero != null && dy < -swipeSlop.toPx()) {
+                            onStrokeZero()
+                        } else if (!moved) {
+                            onSpace()
+                        }
+                        voiceStarted = false
+                        moved = false
+                    }
+                    change.consume()
+                }
+            }
+        },
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(label, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                text = "長按語音",
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 7.dp),
+                fontSize = 9.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 /*
