@@ -11,7 +11,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 class VoiceActivity : ComponentActivity() {
     private val launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (r.resultCode == RESULT_OK && !text.isNullOrEmpty()) ImeService.pending = text
+        if (r.resultCode == RESULT_OK && !text.isNullOrEmpty()) {
+            ImeService.pending = VoiceNumberNormalizer.normalize(text)
+        }
         finish()
     }
 

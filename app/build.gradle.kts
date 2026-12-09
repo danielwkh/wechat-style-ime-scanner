@@ -4,11 +4,11 @@ plugins {
 
 android {
     namespace = "com.danielwkh.weime"
-    compileSdk = 34
+    compileSdk = 35
     defaultConfig {
         applicationId = "com.danielwkh.weime"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         // 由 GitHub Actions 依標籤自動帶入；本機編譯用預設值
         versionCode = (project.findProperty("vc") as String?)?.toIntOrNull() ?: 20
         versionName = (project.findProperty("vn") as String?)?.toString() ?: "2.9.38"

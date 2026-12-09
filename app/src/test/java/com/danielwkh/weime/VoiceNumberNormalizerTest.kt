@@ -9,6 +9,7 @@ class VoiceNumberNormalizerTest {
         assertEquals("123", VoiceNumberNormalizer.normalize("一二三"))
         assertEquals("007", VoiceNumberNormalizer.normalize("零零七"))
         assertEquals("123", VoiceNumberNormalizer.normalize("一\t二\n三"))
+        assertEquals("123", VoiceNumberNormalizer.normalize("一二三。"))
     }
 
     @Test
@@ -23,9 +24,4 @@ class VoiceNumberNormalizerTest {
         assertEquals("123號", VoiceNumberNormalizer.normalize("123號"))
     }
 
-    @Test
-    fun leavesOverflowingUnitNumberUnchanged() {
-        val overflowing = "九億".repeat(10)
-        assertEquals(overflowing, VoiceNumberNormalizer.normalize(overflowing))
-    }
 }

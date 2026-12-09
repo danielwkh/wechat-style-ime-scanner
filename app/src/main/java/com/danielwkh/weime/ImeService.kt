@@ -177,6 +177,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private val enPunctuation = listOf(",", ".", "?", "!", ";", ":", "'", "\"", "(", ")", "[", "]", "-", "_", "@", "#", "&", "*", "/", "\\")
     private val strokePunctuationOptions = (zhPunctuation + enPunctuation + listOf("+", "=", "\$", "%", "7")).distinct()
     private val strokePunctuationDefaults = strokePunctuationOptions.take(9)
+    private val punctuationSymbols = strokePunctuationOptions.toSet()
     private val strokePunctuationKey = "strokePunctuation"
 
     // 掃描相關
@@ -1448,7 +1449,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                     json.optString(index, null)
                 }.filter { it in strokePunctuationOptions }.distinct().take(9)
             }.getOrDefault(emptyList())
-            if (result.size == 9) return result
+            if (result.size == 9) return PunctuationFreq.rank(this, result)
         }
 
         // v2.9.4 used StringSet; migrate valid legacy data while retaining its canonical order.
@@ -1461,16 +1462,16 @@ class ImeService : InputMethodService(), LifecycleOwner {
             val migrated = strokePunctuationOptions.filter { it in legacy }.take(9)
             if (migrated.size == 9) {
                 saveStrokePunctuation(migrated)
-                return migrated
+                return PunctuationFreq.rank(this, migrated)
             }
         }
-        return strokePunctuationDefaults
+        return PunctuationFreq.rank(this, strokePunctuationDefaults)
     }
 
     private fun numericPunctuation(): List<String> = if (lastLetterMode == 1) {
-        enPunctuation
+        PunctuationFreq.rank(this, enPunctuation)
     } else {
-        (strokePunctuation() + zhPunctuation).distinct()
+        PunctuationFreq.rank(this, (strokePunctuation() + zhPunctuation).distinct())
     }
 
     private fun saveStrokePunctuation(order: List<String>) {
@@ -1783,7 +1784,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
         showCands()
     }
 
-    private fun commit(s: String) { ic?.commitText(conv(s), 1) }
+    private fun commit(s: String) {
+        if (s in punctuationSymbols) PunctuationFreq.record(this, s)
+        ic?.commitText(conv(s), 1)
+    }
 
     /** 把正在輸入的拼音全部送出（有候選字就選第一個，沒有就送原字母）。 */
     private fun commitAll() {

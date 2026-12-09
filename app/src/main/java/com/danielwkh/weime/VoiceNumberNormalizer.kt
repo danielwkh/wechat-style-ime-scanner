@@ -5,6 +5,7 @@ package com.danielwkh.weime
  * 混合一般文字的句子保持原樣，避免改變正常語音輸入語意。
  */
 object VoiceNumberNormalizer {
+    private val trailingSpeechPunctuation = setOf('。', '，', '、', '！', '？', '.', ',', '!', '?')
     private val digitMap = mapOf(
         '零' to 0L, '〇' to 0L, '一' to 1L, '二' to 2L, '兩' to 2L, '两' to 2L,
         '三' to 3L, '四' to 4L, '五' to 5L, '六' to 6L, '七' to 7L, '八' to 8L, '九' to 9L
@@ -12,7 +13,7 @@ object VoiceNumberNormalizer {
     private val unitMap = mapOf('十' to 10L, '百' to 100L, '千' to 1_000L, '萬' to 10_000L, '万' to 10_000L, '億' to 100_000_000L, '亿' to 100_000_000L)
 
     fun normalize(text: String): String {
-        val compact = text.filterNot(Char::isWhitespace)
+        val compact = text.filterNot(Char::isWhitespace).trimEnd(*trailingSpeechPunctuation.toCharArray())
         if (compact.isEmpty() || compact.any { it !in digitMap && it !in unitMap }) return text
         if (compact.all { it in digitMap }) return compact.map { digitMap.getValue(it) }.joinToString("")
 
