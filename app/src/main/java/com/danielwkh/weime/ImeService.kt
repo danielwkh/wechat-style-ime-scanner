@@ -26,6 +26,7 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
@@ -77,8 +78,20 @@ class KeyboardRoot(
     private var accX = 0f
     private var accY = 0f
     private var longPressed = false
+    private var gestureExcluded = false
     // 動作感應降敏 50%：需要更明確的位移才進入游標拖動。
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop * 2
+
+    private fun excludedAt(parent: ViewGroup, x: Float, y: Float): Boolean {
+        for (i in parent.childCount - 1 downTo 0) {
+            val child = parent.getChildAt(i)
+            if (child.visibility != View.VISIBLE || x < child.left || x >= child.right ||
+                y < child.top || y >= child.bottom) continue
+            if (child.tag == "ime_no_cursor_gesture") return true
+            if (child is ViewGroup && excludedAt(child, x - child.left, y - child.top)) return true
+        }
+        return false
+    }
 
     private fun cancelChildren() {
         val now = SystemClock.uptimeMillis()
@@ -93,12 +106,13 @@ class KeyboardRoot(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 suppress = false
+                gestureExcluded = excludedAt(this, ev.x, ev.y)
                 downX = ev.x; downY = ev.y
                 lastX = ev.x; lastY = ev.y
                 longPressed = false
             }
             MotionEvent.ACTION_MOVE -> {
-                if (suppress) return super.dispatchTouchEvent(ev)
+                if (suppress || gestureExcluded) return super.dispatchTouchEvent(ev)
                 if (longPressed) {
                     accX += ev.x - lastX
                     accY += ev.y - lastY
@@ -132,6 +146,7 @@ class KeyboardRoot(
                     onEnd()
                     return true
                 }
+                gestureExcluded = false
             }
         }
         return super.dispatchTouchEvent(ev)
@@ -362,6 +377,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(color(R.color.kb_bg_toolbar))
+            tag = "ime_no_cursor_gesture"
         }
         midFrame = FrameLayout(this)
 
@@ -1137,7 +1153,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             keyArea.addView(line, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_compact_row_height)))
         }
 
-        val b = LinearLayout(this)
+        val b = LinearLayout(this).apply { tag = "ime_no_cursor_gesture" }
         if (mode == 1) {
             add(b, cell("123", 14f, "#D0D0D0") {
                 lastLetterMode = mode; mode = 3; render()
@@ -1405,6 +1421,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 return handled
             }
         }.apply {
+            tag = "ime_no_cursor_gesture"
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -1421,7 +1438,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             center.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         strokeRow(listOf(Triple("一", '1', { onChar('h') }), Triple("丨", '2', { onChar('s') }), Triple("丿", '3', { onChar('p') })))
-        strokeRow(listOf(Triple("丶", '4', { onChar('n') }), Triple("乙", '5', { onChar('z') }), Triple("＊", '6', { onPunc("＊") })))
+        strokeRow(listOf(Triple("丶", '4', { onChar('n') }), Triple("乙", '5', { onChar('z') }), Triple("＊", '6', { onChar('*') })))
         strokeRow(listOf(Triple("@#", '7', { commitAll(); mode = 2; render() }), Triple("，", '8', { onPunc("，") }), Triple("ABC", '9', { commitAll(); lastLetterMode = 1; mode = 1; shift = false; render() })))
 
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1606,7 +1623,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     }
 
     private fun strokeBottomRow(): View {
-        val row = LinearLayout(this)
+        val row = LinearLayout(this).apply { tag = "ime_no_cursor_gesture" }
         add(row, cell("符號", 14f, "#343638") { commitAll(); mode = 2; render() }, 1.15f)
         add(row, cell("123", 14f, "#343638") { commitAll(); lastLetterMode = 0; mode = 3; render() }, 1f)
         add(row, spaceKey("🎙", { onSpace() }, altDigit = '0'), 3.4f)

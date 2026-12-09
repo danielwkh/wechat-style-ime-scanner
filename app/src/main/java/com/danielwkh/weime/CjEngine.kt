@@ -168,6 +168,15 @@ object CjEngine {
         return lo
     }
 
+    /** 筆劃萬用碼：一個 * 代表一筆任意筆畫，不跨越多筆。 */
+    private fun strokeWildcardMatch(pattern: String, key: String): Boolean {
+        if (pattern.length != key.length) return false
+        for (i in pattern.indices) {
+            if (pattern[i] != '*' && pattern[i] != key[i]) return false
+        }
+        return true
+    }
+
     /** 回傳候選字（字，用掉的碼數），順序為精確匹配、使用者常選、通用字頻。 */
     fun lookup(ctx: Context, scheme: Int, code: String): List<Pair<String, Int>> {
         if (code.isEmpty()) return emptyList()
@@ -182,6 +191,28 @@ object CjEngine {
         if (map.isEmpty()) return emptyList()
 
         val out = LinkedHashSet<String>()
+        if (scheme == STROKE && code.indexOf('*') >= 0) {
+            val ck = "$scheme:$code"
+            val wildcard = synchronized(prefixCache) { prefixCache[ck] } ?: run {
+                val l = ArrayList<String>()
+                for (key in keys) {
+                    if (strokeWildcardMatch(code, key)) l.addAll(map[key].orEmpty())
+                }
+                l.sortByDescending { freq[it] ?: 0L }
+                val top = l.distinct().take(80)
+                synchronized(prefixCache) {
+                    if (prefixCache.size > 4000) prefixCache.clear()
+                    prefixCache[ck] = top
+                }
+                top
+            }
+            out.addAll(wildcard)
+            val user = UserFreq.scoreOf("$scheme:$code")
+            return out.toList().sortedWith(
+                compareByDescending<String> { user[it] ?: 0 }
+                    .thenByDescending { freq[it] ?: 0L }
+            ).take(40).map { it to code.length }
+        }
         map[code]?.let { out.addAll(it) }
         val ck = "$scheme:$code"
         val extra = synchronized(prefixCache) { prefixCache[ck] } ?: run {
