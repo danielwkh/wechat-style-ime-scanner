@@ -12,8 +12,13 @@ import java.util.zip.ZipFile
  * 舊版只有兩欄的 products.tsv 仍可讀取；匯入 xlsx 時會自動找出條碼、名稱、售價及會員價欄位。
  */
 object ProductDb {
-    @Volatile private var map: Map<String, ProductMatcher.Product>? = null
-    @Volatile private var productMatcher: ProductMatcher? = null
+    /** Map 與 matcher 必須從同一份商品快照發布，避免匯入期間讀到不一致狀態。 */
+    private data class DbSnapshot(
+        val map: Map<String, ProductMatcher.Product>,
+        val matcher: ProductMatcher
+    )
+
+    @Volatile private var snapshot: DbSnapshot? = null
 
     class ImportResult(
         val count: Int, val added: Int, val updated: Int, val skipped: Int,
@@ -62,35 +67,37 @@ object ProductDb {
     private fun isTextual(v: String) = ProductMatcher.isTextual(v)
     private fun isMoneyLike(v: String): Boolean = ProductMatcher.isMoneyLike(v)
 
-    private fun get(ctx: Context): Map<String, ProductMatcher.Product> {
-        map?.let { return it }
-        val m = HashMap<String, ProductMatcher.Product>()
-        val f = file(ctx)
-        if (f.exists()) {
-            f.forEachLine { line ->
-                val fields = line.split('\t', limit = 5)
-                if (fields.size >= 2 && fields[0].isNotBlank()) {
-                    val storedPrice = fields.getOrNull(2).orEmpty()
-                    val storedNonMemberPrice = fields.getOrNull(4).orEmpty().ifBlank { storedPrice }
-                    m[fields[0]] = ProductMatcher.Product(
-                        name = fields.getOrNull(1).orEmpty(),
-                        price = storedPrice.ifBlank { storedNonMemberPrice },
-                        memberPrice = fields.getOrNull(3).orEmpty(),
-                        nonMemberPrice = storedNonMemberPrice
-                    )
+    private fun currentSnapshot(ctx: Context): DbSnapshot {
+        snapshot?.let { return it }
+        synchronized(this) {
+            snapshot?.let { return it }
+            val m = HashMap<String, ProductMatcher.Product>()
+            val f = file(ctx)
+            if (f.exists()) {
+                f.forEachLine { line ->
+                    val fields = line.split('\t', limit = 5)
+                    if (fields.size >= 2 && fields[0].isNotBlank()) {
+                        val storedPrice = fields.getOrNull(2).orEmpty()
+                        val storedNonMemberPrice = fields.getOrNull(4).orEmpty().ifBlank { storedPrice }
+                        m[fields[0]] = ProductMatcher.Product(
+                            name = fields.getOrNull(1).orEmpty(),
+                            price = storedPrice.ifBlank { storedNonMemberPrice },
+                            memberPrice = fields.getOrNull(3).orEmpty(),
+                            nonMemberPrice = storedNonMemberPrice
+                        )
+                    }
                 }
             }
+            val frozen = m.toMap()
+            return DbSnapshot(frozen, ProductMatcher(frozen)).also { snapshot = it }
         }
-        map = m
-        return m
     }
 
     private fun matcher(ctx: Context): ProductMatcher {
-        productMatcher?.let { return it }
-        return ProductMatcher(get(ctx)).also { productMatcher = it }
+        return currentSnapshot(ctx).matcher
     }
 
-    fun count(ctx: Context): Int = get(ctx).size
+    fun count(ctx: Context): Int = currentSnapshot(ctx).map.size
 
     fun findMatches(ctx: Context, code: String): List<ProductMatcher.Match> = matcher(ctx).findMatches(code)
 
@@ -172,6 +179,7 @@ object ProductDb {
         )
     }
 
+    @Synchronized
     fun import(ctx: Context, uri: Uri): ImportResult {
         val tmp = File(ctx.cacheDir, "import.xlsx")
         val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("無法開啟檔案")
@@ -195,7 +203,7 @@ object ProductDb {
                 val plan = best ?: throw IllegalStateException("找不到商品資料：檔案裡需要有「條碼」和「名稱」類的欄位")
 
                 // 補全模式：保留原有商品庫，條碼和名稱都相同的略過，沒有的新增，條碼相同但名稱不同的更新名稱
-                val m = HashMap<String, ProductMatcher.Product>(get(ctx))
+                val m = HashMap<String, ProductMatcher.Product>(currentSnapshot(ctx).map)
                 val seen = HashSet<String>()
                 var added = 0
                 var updated = 0
@@ -245,8 +253,8 @@ object ProductDb {
                 } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
                     Files.move(tmpOut.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
-                map = m
-                productMatcher = ProductMatcher(m)
+                val frozen = m.toMap()
+                snapshot = DbSnapshot(frozen, ProductMatcher(frozen))
                 ImportResult(m.size, added, updated, skipped, plan.codeLabels, plan.nameLabel)
             }
         } finally {
