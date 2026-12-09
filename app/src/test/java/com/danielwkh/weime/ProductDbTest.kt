@@ -17,29 +17,29 @@ class ProductDbTest {
     @Test
     fun barcodeMatchingSuffixesAndPricesAreStable() {
         val context = RuntimeEnvironment.getApplication() as Context
-        val products = File(context.filesDir, "products.tsv")
-        products.writeText(
-            listOf(
-                listOf("833", "商品甲", "12.50", "10.00", "12.50"),
-                listOf("100000834", "商品乙", "20", "18", "20"),
-                listOf("200000834", "商品丙", "", "", "19.90")
-            ).joinToString("\n") { it.joinToString("\t") } + "\n"
-        )
+        val source = File(context.cacheDir, "product-matching-test.xlsx")
+        writeMinimalXlsx(source, listOf(
+            listOf("商品條碼", "商品名稱", "售價", "會員價", "非會員價"),
+            listOf("000833", "商品甲", "12.50", "10.00", "12.50"),
+            listOf("100000834", "商品乙", "20", "18", "20"),
+            listOf("200000834", "商品丙", "", "", "19.90")
+        ))
+        ProductDb.import(context, Uri.fromFile(source))
 
         val exact = ProductDb.findMatches(context, "000833-1")
         assertEquals(listOf("商品甲"), exact.map { it.name })
-        assertEquals("12.50", exact.single().price)
-        assertEquals("10.00", exact.single().memberPrice)
-        assertEquals("12.50", exact.single().nonMemberPrice)
+        assertEquals("12.5", exact.single().price)
+        assertEquals("10", exact.single().memberPrice)
+        assertEquals("12.5", exact.single().nonMemberPrice)
 
         val choices = ProductDb.findMatches(context, "000834")
         assertEquals(listOf("商品丙", "商品乙"), choices.map { it.name })
-        assertEquals("19.90", choices.first { it.name == "商品丙" }.nonMemberPrice)
+        assertEquals("19.9", choices.first { it.name == "商品丙" }.nonMemberPrice)
 
         val selected = ProductDb.lookupProduct(context, "000834", "商品丙")
         assertEquals("商品丙", selected?.name)
-        assertEquals("19.90", selected?.price)
-        assertEquals("19.90", selected?.nonMemberPrice)
+        assertEquals("19.9", selected?.price)
+        assertEquals("19.9", selected?.nonMemberPrice)
 
         assertTrue(ProductDb.findMatches(context, "12345").isEmpty())
     }
@@ -63,9 +63,9 @@ class ProductDbTest {
         assertEquals(1, result.added)
         assertEquals(countBefore + 1, ProductDb.count(context))
         assertEquals(name, ProductDb.lookupProduct(context, code)?.name)
-        assertEquals("25.50", ProductDb.lookupProduct(context, code)?.price)
-        assertEquals("20.00", ProductDb.lookupProduct(context, code)?.memberPrice)
-        assertEquals("25.50", ProductDb.lookupProduct(context, code)?.nonMemberPrice)
+        assertEquals("25.5", ProductDb.lookupProduct(context, code)?.price)
+        assertEquals("20", ProductDb.lookupProduct(context, code)?.memberPrice)
+        assertEquals("25.5", ProductDb.lookupProduct(context, code)?.nonMemberPrice)
     }
 
     private fun writeMinimalXlsx(file: File, rows: List<List<String>>) {
