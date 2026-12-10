@@ -10,9 +10,11 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -270,6 +272,131 @@ class SettingsActivity : Activity() {
             "最長錄音時間", "vadMaxMs", 120000,
             listOf("60 秒" to 60000, "120 秒" to 120000, "180 秒" to 180000)
         )
+
+        addSubheading("123", "語音辨識格式")
+        fun addVoiceToggle(label: String, key: String, defaultValue: Boolean, description: String) {
+            col.addView(android.widget.CheckBox(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_primary))
+                isChecked = kbPrefs.getBoolean(key, defaultValue)
+                minHeight = dp(48)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                buttonTintList = ColorStateList(
+                    arrayOf(
+                        intArrayOf(android.R.attr.state_checked),
+                        intArrayOf()
+                    ),
+                    intArrayOf(
+                        ContextCompat.getColor(this@SettingsActivity, R.color.kb_accent),
+                        ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary)
+                    )
+                )
+                background = RippleDrawable(
+                    ColorStateList.valueOf(ContextCompat.getColor(this@SettingsActivity, R.color.kb_key_bg_pressed)),
+                    null,
+                    null
+                )
+                setOnCheckedChangeListener { _, on -> kbPrefs.edit().putBoolean(key, on).apply() }
+            })
+            col.addView(TextView(this).apply {
+                text = description
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
+                setPadding(dp(8), 0, dp(8), dp(4))
+            })
+        }
+        addVoiceToggle(
+            "中文數字轉阿拉伯數字",
+            VoiceTextNormalizer.NUMBER_MODE_KEY,
+            true,
+            "例如「一二三」、「洞幺六」會轉成 123、016；一般混合句會保留原文。"
+        )
+        addVoiceToggle(
+            "語音標點別名替換",
+            VoiceTextNormalizer.PUNCTUATION_MODE_KEY,
+            true,
+            "例如「逗號」、「句號」、「問號」、「換行」會轉成對應符號。"
+        )
+        addVoiceToggle(
+            "英文大小寫及全半形統一",
+            VoiceTextNormalizer.ENGLISH_MODE_KEY,
+            true,
+            "例如「ＡＢＣ」會轉成 ABC；「A B C」會合併為 ABC，原有大小寫會保留。"
+        )
+        col.addView(TextView(this).apply {
+            text = "英文自訂替換（每行一筆：語音詞=標準文字）"
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
+            setPadding(dp(8), dp(8), dp(8), dp(4))
+        })
+        val customEnglish = EditText(this).apply {
+            setText(kbPrefs.getString(VoiceTextNormalizer.CUSTOM_ENGLISH_KEY, ""))
+            hint = "double you tee eff=wtf\nbee tee double you=btw"
+            textSize = 15f
+            minLines = 2
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_key_bg_special))
+                setStroke(dp(1), ContextCompat.getColor(this@SettingsActivity, R.color.kb_key_bg_pressed))
+            }
+            setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) kbPrefs.edit()
+                    .putString(VoiceTextNormalizer.CUSTOM_ENGLISH_KEY, text.toString())
+                    .apply()
+            }
+        }
+        col.addView(customEnglish, LinearLayout.LayoutParams(-1, dp(88)).apply {
+            setMargins(dp(8), 0, dp(8), dp(8))
+        })
+        addVoiceToggle(
+            "貨幣格式轉換",
+            VoiceTextNormalizer.CURRENCY_MODE_KEY,
+            true,
+            "例如「一百二十元」會轉成 120元；「港幣一百元」會轉成 HK$100。"
+        )
+        addVoiceToggle(
+            "百分比格式轉換",
+            VoiceTextNormalizer.PERCENT_MODE_KEY,
+            true,
+            "例如「百分之三點五」或「三點五百分比」會轉成 3.5%。"
+        )
+        col.addView(TextView(this).apply {
+            text = "自訂標點別名（每行一筆：別名=符號；例如 破折號=——）"
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
+            setPadding(dp(8), dp(8), dp(8), dp(4))
+        })
+        val customPunctuation = EditText(this).apply {
+            setText(kbPrefs.getString(VoiceTextNormalizer.CUSTOM_PUNCTUATION_KEY, ""))
+            hint = "破折號=——\n星號=*"
+            textSize = 15f
+            minLines = 2
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_primary))
+            setHintTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_text_secondary))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ContextCompat.getColor(this@SettingsActivity, R.color.kb_key_bg_special))
+                setStroke(dp(1), ContextCompat.getColor(this@SettingsActivity, R.color.kb_key_bg_pressed))
+            }
+            setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) kbPrefs.edit()
+                    .putString(VoiceTextNormalizer.CUSTOM_PUNCTUATION_KEY, text.toString())
+                    .apply()
+            }
+        }
+        col.addView(customPunctuation, LinearLayout.LayoutParams(-1, dp(88)).apply {
+            setMargins(dp(8), 0, dp(8), dp(8))
+        })
 
         col.addView(Button(this).apply {
             text = "◉  授權麥克風"
