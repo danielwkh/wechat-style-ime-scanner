@@ -626,7 +626,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         relatedTail = ""
         if (::candBar.isInitialized) showCands()
         pending?.let {
-            currentInputConnection?.commitText(VoiceNumberNormalizer.normalize(it), 1)
+            currentInputConnection?.commitText(VoiceTextNormalizer.normalize(this, it), 1)
             pending = null
             // 語音返回後，自動把同一個鍵盤重新顯示出來
             handler.postDelayed({ requestShowSelf(0) }, 200)
@@ -2313,7 +2313,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private fun commitVoice(text: String) {
         if (text.isBlank()) { setVoice("沒有辨識到內容，請再試一次"); return }
-        val normalizedText = VoiceNumberNormalizer.normalize(text)
+        val normalizedText = VoiceTextNormalizer.normalize(this, text)
         // SenseVoice 對普通話多半輸出簡體：依「繁／简」設定統一字形
         val out = try {
             if (simplified) t2s?.transliterate(normalizedText) ?: normalizedText else s2t?.transliterate(normalizedText) ?: normalizedText
