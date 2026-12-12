@@ -26,6 +26,9 @@ class SettingsActivity : Activity() {
     private lateinit var asrStatus: TextView
     private lateinit var asrBtn: Button
     private var asrBusy = false
+    private lateinit var punctStatus: TextView
+    private lateinit var punctBtn: Button
+    private var punctBusy = false
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -221,6 +224,14 @@ class SettingsActivity : Activity() {
         asrBtn = Button(this).apply { setOnClickListener { onAsrClick() } }
         col.addView(asrBtn)
 
+        punctStatus = TextView(this).apply {
+            textSize = 15f
+            setPadding(0, dp(16), 0, dp(8))
+        }
+        col.addView(punctStatus)
+        punctBtn = Button(this).apply { setOnClickListener { onPunctClick() } }
+        col.addView(punctBtn)
+
         fun addVoiceChoiceGroup(title: String, key: String, defaultValue: Int, options: List<Pair<String, Int>>) {
             addSubheading("◷", title)
             val row = LinearLayout(this).apply {
@@ -284,6 +295,7 @@ class SettingsActivity : Activity() {
             }
         })
         refreshAsr()
+        refreshPunct()
         addSectionHeader("↻", "版本更新", "檢查並安裝最新版本的 APK")
         status = TextView(this).apply {
             textSize = 16f
@@ -348,6 +360,47 @@ class SettingsActivity : Activity() {
                     asrBusy = false
                     refreshAsr()
                     asrStatus.text = "下載失敗：${e.message}"
+                }
+            }
+        }.start()
+    }
+
+    private fun refreshPunct() {
+        if (punctBusy) return
+        if (Asr.punctInstalled(this)) {
+            punctStatus.text = "自動標點：已安裝（" + Asr.punctSizeMb(this) + " MB）。語音輸入會自動加入逗號、句號，完全離線。"
+            punctBtn.text = "⌫  刪除自動標點模型"
+            punctBtn.isEnabled = true
+        } else {
+            punctStatus.text = "自動標點：尚未下載（約 65 MB）。安裝後語音輸入會自動加逗號、句號，不用自己說標點。"
+            punctBtn.text = "⇩  下載自動標點模型"
+            punctBtn.isEnabled = !punctBusy
+        }
+    }
+
+    private fun onPunctClick() {
+        if (punctBusy) {
+            Asr.cancel = true
+            return
+        }
+        if (Asr.punctInstalled(this)) {
+            Asr.deletePunct(this)
+            refreshPunct()
+            return
+        }
+        punctBusy = true
+        punctBtn.text = "×  取消下載"
+        punctBtn.isEnabled = true
+        punctStatus.text = "下載中… 0%"
+        Thread {
+            try {
+                Asr.downloadPunct(this) { p -> runOnUiThread { punctStatus.text = "下載並解壓中… " + p + "%" } }
+                runOnUiThread { punctBusy = false; refreshPunct() }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    punctBusy = false
+                    refreshPunct()
+                    punctStatus.text = "下載失敗：" + e.message
                 }
             }
         }.start()

@@ -2313,7 +2313,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private fun commitVoice(text: String) {
         if (text.isBlank()) { setVoice("沒有辨識到內容，請再試一次"); return }
-        val normalizedText = VoiceNumberNormalizer.normalize(text)
+        // 自動標點：模型未安裝時原樣回傳，不影響原有流程
+        val punctuated = try { Asr.punctuate(this, text) } catch (_: Throwable) { text }
+        // 先標點、後數字正規化，否則文字含標點會令純數字判斷失效
+        val normalizedText = VoiceNumberNormalizer.normalize(punctuated)
         // SenseVoice 對普通話多半輸出簡體：依「繁／简」設定統一字形
         val out = try {
             if (simplified) t2s?.transliterate(normalizedText) ?: normalizedText else s2t?.transliterate(normalizedText) ?: normalizedText
