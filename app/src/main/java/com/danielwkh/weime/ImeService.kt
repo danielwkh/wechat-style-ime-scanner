@@ -377,7 +377,11 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
         ViewCompat.setOnApplyWindowInsetsListener(kbRoot) { view, insets ->
             val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, navigationBottom)
+            val gestureBottom = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures()).bottom
+            // 手勢導航時 navigationBars 可能太細，但系統仍在左右下角顯示
+            // 收起鍵盤／切換輸入法圖示；保留最少 28dp，避免壓住底部按鍵。
+            val safeBottom = maxOf(navigationBottom, gestureBottom, dp(28))
+            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, safeBottom)
             insets
         }
         ViewCompat.requestApplyInsets(kbRoot)
@@ -1192,10 +1196,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
             add(b, cell(",", 20f, "#FFFFFF") { onPunc(",") }, 0.6f, -1)
             add(b, cell(".", 20f, "#FFFFFF") { onPunc(".") }, 0.6f, -1)
             add(b, spaceKey("🎙", { commit(" ") }), 3.5f, -1)
-            add(b, cell("英", 15f, "#D0D0D0") { mode = 0; scheme = enabledSchemes()[0]; shift = false; render() }, 1f, -1)
+            add(b, cell("中", 15f, "#D0D0D0") { mode = 0; shift = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f, -1)
             add(b, cell("換行", 15f, "#07C160", Color.WHITE) { onEnter() }, 1.35f, -1)
         } else if (mode == 2) {
-            add(b, cell("ABC", 15f, "#D0D0D0") { mode = lastLetterMode; render(); showCands() }, 1.15f, -1)
+            add(b, cell(if (lastLetterMode == 0) "中文" else "ABC", 15f, "#D0D0D0") { mode = lastLetterMode; render(); showCands() }, 1.15f, -1)
             val punctuationStrip = HorizontalScrollView(this).apply {
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -1218,9 +1222,9 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 shift = false
                 render()
             }, 1.2f, -1)
-            add(b, cell(if (mode == 0) arrayOf("拼", "速", "倉", "筆")[scheme] else "EN", 15f, "#D0D0D0") {
-                cycleLang()
-            }, 1.2f, -1)
+            add(b, cell(arrayOf("拼", "速", "倉", "筆")[scheme], 15f, "#D0D0D0") {
+                commitAll(); mode = 1; shift = false; render()
+            }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1.2f, -1)
         }
         val comma = if (zh) "，" else ","
         val period = if (zh) "。" else "."
@@ -1301,7 +1305,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             mid.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         val last = LinearLayout(this)
-        key(last, "ABC", "#D0D0D0", 1f, size = 15f) { mode = lastLetterMode; render() }
+        key(last, if (lastLetterMode == 0) "中文" else "ABC", "#D0D0D0", 1f, size = 15f) { mode = lastLetterMode; render() }
         key(last, "0", "#FFFFFF", 1f, size = 26f) { commit("0") }
         key(last, ".", "#FFFFFF", 1f, size = 18f) { commit(".") }
         mid.addView(last, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1416,10 +1420,43 @@ class ImeService : InputMethodService(), LifecycleOwner {
             if (idx in 0 until en.size - 1) scheme = en[idx + 1] else mode = 1
         } else {
             mode = 0
-            scheme = en[0]
         }
         shift = false
         render()
+    }
+
+    /** 長按中／英鍵：選擇中文輸入法（仿微信鍵盤將切換語言與選擇輸入法分開）。 */
+    private fun openSchemePanel() {
+        val names = arrayOf("拼音", "速成", "倉頡", "筆畫")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        root.addView(TextView(this).apply {
+            text = "選擇輸入法"
+            textSize = 17f
+            setTextColor(color(R.color.kb_text_primary))
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        for (idx in enabledSchemes()) {
+            val selected = mode == 0 && scheme == idx
+            root.addView(cell(if (selected) "✓ ${names[idx]}" else names[idx], 17f, if (selected) "#07C160" else "#FFFFFF") {
+                mode = 0
+                scheme = idx
+                shift = false
+                closePanel()
+                render()
+            }, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        }
+        root.addView(cell("English", 17f, if (mode == 1) "#07C160" else "#FFFFFF") {
+            mode = 1
+            shift = false
+            closePanel()
+            render()
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        root.addView(cell("取消", 15f, "#D0D0D0") { closePanel() },
+            LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        openPanel(root)
     }
 
     /** 筆畫鍵盤左側標點可上下拖動並慣性滑動；主要按鍵另標 1–9，空格鍵標 0。 */
@@ -1469,7 +1506,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
         strokeRow(listOf(Triple("一", '1', { onChar('h') }), Triple("丨", '2', { onChar('s') }), Triple("丿", '3', { onChar('p') })))
         strokeRow(listOf(Triple("丶", '4', { onChar('n') }), Triple("乙", '5', { onChar('z') }), Triple("＊", '6', { onChar('*') })))
-        strokeRow(listOf(Triple("@#", '7', { commitAll(); mode = 2; render() }), Triple("，", '8', { onPunc("，") }), Triple("ABC", '9', { commitAll(); lastLetterMode = 1; mode = 1; shift = false; render() })))
+        strokeRow(listOf(Triple("@#", '7', { commitAll(); lastLetterMode = 0; mode = 2; render() }), Triple("，", '8', { onPunc("，") }), Triple("ABC", '9', { commitAll(); lastLetterMode = 1; mode = 1; shift = false; render() })))
 
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         right.addView(delKey(), LinearLayout.LayoutParams(-1, 0, 1f).apply {
@@ -1654,10 +1691,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private fun strokeBottomRow(): View {
         val row = LinearLayout(this).apply { tag = "ime_no_cursor_gesture" }
-        add(row, cell("符號", 14f, "#343638") { commitAll(); mode = 2; render() }, 1.15f)
+        add(row, cell("符號", 14f, "#343638") { commitAll(); lastLetterMode = 0; mode = 2; render() }, 1.15f)
         add(row, bottomModeKey("123") { commitAll(); lastLetterMode = 0; mode = 3; render() }, 1f)
         add(row, spaceKey("🎙", { onSpace() }, altDigit = '0'), 3.4f)
-        add(row, cell("筆", 16f, "#343638") { cycleLang() }, 1f)
+        add(row, cell("筆", 16f, "#343638") { commitAll(); mode = 1; shift = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f)
         add(row, cell("換行", 14f, "#07C160", Color.WHITE) { onEnter() }, 1.2f)
         return row
     }
@@ -2313,7 +2350,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private fun commitVoice(text: String) {
         if (text.isBlank()) { setVoice("沒有辨識到內容，請再試一次"); return }
-        val normalizedText = VoiceTextNormalizer.normalize(this, text)
+        // 自動標點：模型未安裝時原樣回傳，不影響原有流程
+        val punctuated = try { Asr.punctuate(this, text) } catch (_: Throwable) { text }
+        // 先標點、後數字正規化，否則文字含標點會令純數字判斷失效
+        val normalizedText = VoiceTextNormalizer.normalize(this, punctuated)
         // SenseVoice 對普通話多半輸出簡體：依「繁／简」設定統一字形
         val out = try {
             if (simplified) t2s?.transliterate(normalizedText) ?: normalizedText else s2t?.transliterate(normalizedText) ?: normalizedText
