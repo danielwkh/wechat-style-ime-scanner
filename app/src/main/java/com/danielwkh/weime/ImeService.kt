@@ -31,6 +31,7 @@ import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -69,7 +70,9 @@ class KeyboardRoot(
     private val stepY: Int,
     private val onStart: () -> Unit,
     private val onMove: (dx: Int, dy: Int) -> Unit,
-    private val onEnd: () -> Unit
+    private val onEnd: () -> Unit,
+    private val onHideKeyboard: () -> Unit = {},
+    private val onSwitchIme: () -> Unit = {}
 ) : LinearLayout(ctx) {
     var suppress = false
     var onAnyTouch: (() -> Unit)? = null
@@ -81,6 +84,9 @@ class KeyboardRoot(
     private var accY = 0f
     private var longPressed = false
     private var gestureExcluded = false
+    private var safeTapPending = false
+    private var safeTapX = 0f
+    private var safeTapY = 0f
     // 動作感應降敏 50%：需要更明確的位移才進入游標拖動。
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop * 2
 
@@ -104,6 +110,39 @@ class KeyboardRoot(
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) onAnyTouch?.invoke()
+        // 底部安全區屬於鍵盤視窗，會截住系統收起／切換輸入法圖示的觸控，
+        // 所以在安全區內自行處理點擊，模仿系統行為：左邊收起、右邊切換。
+        if (paddingBottom > 0 && ev.y >= height - paddingBottom) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    safeTapPending = true
+                    safeTapX = ev.x
+                    safeTapY = ev.y
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (safeTapPending && (abs(ev.x - safeTapX) > slop || abs(ev.y - safeTapY) > slop)) {
+                        safeTapPending = false
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val tap = safeTapPending
+                    safeTapPending = false
+                    if (tap) {
+                        when {
+                            ev.x < width / 4f -> onHideKeyboard()
+                            ev.x > width * 3f / 4f -> onSwitchIme()
+                        }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    safeTapPending = false
+                    return true
+                }
+            }
+        }
         if (longPressed && ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -369,7 +408,11 @@ class ImeService : InputMethodService(), LifecycleOwner {
             this, dp(18), dp(60),
             onStart = { cursorStart() },
             onMove = { dx, dy -> moveCursor(dx, dy) },
-            onEnd = { keyArea.alpha = 1f }
+            onEnd = { keyArea.alpha = 1f },
+            onHideKeyboard = { requestHideSelf(0) },
+            onSwitchIme = {
+                (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.showInputMethodPicker()
+            }
         ).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(color(R.color.kb_bg))
