@@ -2142,11 +2142,12 @@ class ImeService : InputMethodService(), LifecycleOwner {
             textSize = 14f
             setTextColor(color(R.color.kb_text_primary))
             gravity = Gravity.CENTER
+            includeFontPadding = false
             setPadding(dp(12), 0, dp(12), 0)
             setOnClickListener { if (recording) extendSilence = true }
         }
-        body.addView(voiceBtn, lp(dp(84), dp(84)).apply { topMargin = dp(16) })
-        body.addView(voiceStatus, lp(-1, -2).apply { topMargin = dp(10) })
+        body.addView(voiceBtn, lp(dp(72), dp(72)).apply { topMargin = dp(8) })
+        body.addView(voiceStatus, lp(-1, -2).apply { topMargin = dp(6) })
         root.addView(body, lp(-1, 0, 1f))
         val footer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         footer.addView(View(this@ImeService), lp(0, dimen(R.dimen.kb_toolbar_height), 1f))
