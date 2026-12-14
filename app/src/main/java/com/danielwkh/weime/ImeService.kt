@@ -902,7 +902,8 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private fun alphaLabel(ch: Char, row: Int): CharSequence {
         val top = when (row) {
             0 -> "1234567890".getOrNull("qwertyuiop".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
-            1 -> "-/:;()\$&@".getOrNull("asdfghjkl".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
+            1 -> "-/:;()~'\"".getOrNull("asdfghjkl".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
+            2 -> "@_#&?!…".getOrNull("zxcvbnm".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
             else -> ""
         }
         if (top.isEmpty()) return if (shift && mode == 1) ch.uppercaseChar().toString() else ch.toString()
@@ -916,8 +917,8 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private fun alphaKey(ch: Char, row: Int): View {
         val secondary = when (row) {
             0 -> "1234567890".getOrNull("qwertyuiop".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
-            1 -> "-/:;()\$&@".getOrNull("asdfghjkl".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
-            2 -> "@#\$%&?!".getOrNull("zxcvbnm".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
+            1 -> "-/:;()~'\"".getOrNull("asdfghjkl".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
+            2 -> "@_#&?!…".getOrNull("zxcvbnm".indexOf(ch.lowercaseChar()))?.toString().orEmpty()
             else -> ""
         }
         return FrameLayout(this).apply {
@@ -1241,11 +1242,14 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 lastLetterMode = mode; mode = 3; render()
             }, 1.15f, -1)
             add(b, cell("😀", 18f, "#D0D0D0") { openEmojiPanel(1) }, 0.8f, -1)
-            add(b, cell(",", 20f, "#FFFFFF") { onPunc(",") }, 0.6f, -1)
-            add(b, cell(".", 20f, "#FFFFFF") { onPunc(".") }, 0.6f, -1)
-            add(b, spaceKey("🎙", { commit(" ") }), 3.5f, -1)
-            add(b, cell("中", 15f, "#D0D0D0") { mode = 0; shift = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f, -1)
-            add(b, cell("換行", 15f, "#07C160", Color.WHITE) { onEnter() }, 1.35f, -1)
+            // 仿微信英文鍵盤：逗號句號合併一鍵，短按逗號、長按句號。
+            add(b, cell(", .", 15f, "#FFFFFF") { onPunc(",") }.apply {
+                setOnLongClickListener { onPunc("."); true }
+            }, 0.7f, -1)
+            add(b, spaceKey("🎙", { commit(" ") }), 4.0f, -1)
+            // 語言鍵顯示目前語言（英），短按返回之前的中文方案，長按開方案選擇。
+            add(b, cell("英", 15f, "#D0D0D0") { mode = 0; shift = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f, -1)
+            add(b, enterKey(), 1.35f, -1)
         } else if (mode == 2) {
             add(b, cell(if (lastLetterMode == 0) "中文" else "ABC", 15f, "#D0D0D0") { mode = lastLetterMode; render(); showCands() }, 1.15f, -1)
             val punctuationStrip = HorizontalScrollView(this).apply {
@@ -1287,7 +1291,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 shift = false
                 render()
             }, 1.2f, -1)
-            add(b, cell("⏎", 18f, "#07C160", Color.WHITE) { onEnter() }, 1.5f, -1)
+            add(b, enterKey(), 1.5f, -1)
         }
         keyArea.addView(b, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_compact_row_height)))
     }
@@ -1895,7 +1899,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         add(row, bottomModeKey("123") { commitAll(); lastLetterMode = 0; mode = 3; render() }, 1f)
         add(row, spaceKey("🎙", { onSpace() }, altDigit = '0'), 3.4f)
         add(row, cell("筆", 16f, "#343638") { commitAll(); mode = 1; shift = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f)
-        add(row, cell("換行", 14f, "#07C160", Color.WHITE) { onEnter() }, 1.2f)
+        add(row, enterKey(), 1.2f)
         return row
     }
 
@@ -2134,6 +2138,30 @@ class ImeService : InputMethodService(), LifecycleOwner {
             clearRelated()
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         } else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    }
+
+    /** 動作鍵（仿微信輸入法）：跟隨 App 的 IME action 顯示搜索／發送等綠色鍵，
+     *  沒有動作時顯示灰色「換行」。 */
+    private fun enterKey(): TextView {
+        val ei = currentInputEditorInfo
+        val action = (ei?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+        val hasAction = ei != null &&
+            (ei.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 &&
+            action != EditorInfo.IME_ACTION_NONE &&
+            action != EditorInfo.IME_ACTION_UNSPECIFIED
+        val label = when {
+            !hasAction -> "換行"
+            !ei?.actionLabel.isNullOrEmpty() -> ei!!.actionLabel.toString()
+            action == EditorInfo.IME_ACTION_SEARCH -> "搜索"
+            action == EditorInfo.IME_ACTION_SEND -> "發送"
+            action == EditorInfo.IME_ACTION_GO -> "前往"
+            action == EditorInfo.IME_ACTION_DONE -> "完成"
+            action == EditorInfo.IME_ACTION_NEXT -> "下一步"
+            action == EditorInfo.IME_ACTION_PREVIOUS -> "上一步"
+            else -> "換行"
+        }
+        return if (hasAction) cell(label, 15f, "#07C160", Color.WHITE) { onEnter() }
+        else cell(label, 15f, "#D0D0D0") { onEnter() }
     }
 
     private fun onEnter() {
