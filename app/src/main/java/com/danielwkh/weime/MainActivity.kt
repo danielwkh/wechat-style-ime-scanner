@@ -35,9 +35,88 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, PermActivity::class.java)) }
         })
         col.addView(Button(this).apply {
-            text = "設定（匯入商品庫、檢查更新）"
+            text = "設定（匯入商品庫）"
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         })
+
+        // 檢查更新放第一頁：開 App 自動檢查，有新版直接喺度下載安裝。
+        val updateStatus = TextView(this).apply {
+            text = "目前版本 v${Updater.currentVersion(this@MainActivity)}"
+            textSize = 16f
+            setPadding(0, 48, 0, 12)
+        }
+        col.addView(updateStatus)
+        var pendingRelease: Updater.Release? = null
+        var busy = false
+        val updateButton = Button(this).apply { text = "檢查更新" }
+        fun checkUpdate(manual: Boolean) {
+            if (busy) return
+            busy = true
+            updateButton.isEnabled = false
+            updateStatus.text = "檢查更新中…"
+            Thread {
+                try {
+                    val release = Updater.fetchLatest()
+                    val current = Updater.currentVersion(this@MainActivity)
+                    runOnUiThread {
+                        if (isFinishing) return@runOnUiThread
+                        busy = false
+                        updateButton.isEnabled = true
+                        if (Updater.isNewer(release.tag, current)) {
+                            pendingRelease = release
+                            updateStatus.text = "有新版本 ${release.tag}（目前 v$current）"
+                            updateButton.text = "下載並安裝 ${release.tag}"
+                        } else {
+                            pendingRelease = null
+                            updateStatus.text = "已是最新版本 v$current"
+                            updateButton.text = "檢查更新"
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        if (isFinishing) return@runOnUiThread
+                        busy = false
+                        updateButton.isEnabled = true
+                        updateStatus.text = if (manual) "檢查更新失敗：${e.message}" else "目前版本 v${Updater.currentVersion(this@MainActivity)}"
+                    }
+                }
+            }.start()
+        }
+        updateButton.setOnClickListener {
+            val release = pendingRelease
+            if (release == null) {
+                checkUpdate(manual = true)
+            } else if (!busy) {
+                busy = true
+                updateButton.isEnabled = false
+                updateStatus.text = "下載 ${release.tag} 中… 0%"
+                Thread {
+                    try {
+                        val apk = Updater.download(this@MainActivity, release.apkUrl) { percent ->
+                            runOnUiThread {
+                                if (!isFinishing) updateStatus.text = "下載 ${release.tag} 中… $percent%"
+                            }
+                        }
+                        runOnUiThread {
+                            if (isFinishing) return@runOnUiThread
+                            busy = false
+                            updateButton.isEnabled = true
+                            updateStatus.text = "下載完成，開啟安裝程式…"
+                            Updater.install(this@MainActivity, apk)
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            if (isFinishing) return@runOnUiThread
+                            busy = false
+                            updateButton.isEnabled = true
+                            updateStatus.text = "下載失敗：${e.message}"
+                        }
+                    }
+                }.start()
+            }
+        }
+        col.addView(updateButton)
         setContentView(col)
+        checkUpdate(manual = false)
     }
 }
