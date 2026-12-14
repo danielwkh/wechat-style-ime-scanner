@@ -210,6 +210,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private var inputViewNight = -1
 
     private var mode = 0            // 0 中文拼音, 1 英文, 2 符號, 3 九宮格數字
+    private var symbolCategory = "常用"
     private var lastLetterMode = 0
     private var scheme = 0          // 中文輸入法：0 拼音, 1 速成, 2 倉頡
     private var cjWarned = false
@@ -1192,6 +1193,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
             keyArea.addView(numPage())
             return
         }
+        if (mode == 2) {
+            keyArea.addView(symbolPage())
+            return
+        }
         val strokeMode = mode == 0 && scheme == 3
         if (strokeMode) {
             keyArea.addView(strokePage())
@@ -1287,9 +1292,84 @@ class ImeService : InputMethodService(), LifecycleOwner {
         keyArea.addView(b, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_compact_row_height)))
     }
 
-    /** 九宮格數字鍵盤：左邊常用標點，中間 1-9 + 0，右邊刪除／空格／確定。 */
+    /** 最近使用的符號（符號頁「最近」分類）。 */
+    private fun recentSymbols(): List<String> =
+        prefs.getString("recentSymbols", "")?.split("\u0001")?.filter { it.isNotEmpty() } ?: emptyList()
+
+    private fun recordRecentSymbol(symbol: String) {
+        val list = ArrayList(recentSymbols())
+        list.remove(symbol)
+        list.add(0, symbol)
+        while (list.size > 26) list.removeAt(list.size - 1)
+        prefs.edit().putString("recentSymbols", list.joinToString("\u0001")).apply()
+    }
+
+    private fun symbolTap(symbol: String) {
+        recordRecentSymbol(symbol)
+        onPunc(symbol)
+    }
+
+    private fun returnFromPage() {
+        mode = lastLetterMode
+        render()
+        showCands()
+    }
+
+    /** 數字／符號頁頂部橫向標點列，右邊 × 返回來源鍵盤（仿微信輸入法）。 */
+    private fun topPunctuationStrip(symbols: List<String>): View {
+        val row = LinearLayout(this).apply { tag = "ime_no_cursor_gesture" }
+        val scroll = object : HorizontalScrollView(this@ImeService) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        kbRoot.suppress = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        kbRoot.suppress = false
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            val strip = LinearLayout(this@ImeService)
+            for (symbol in symbols.distinct()) {
+                strip.addView(TextView(this@ImeService).apply {
+                    text = symbol
+                    textSize = 18f
+                    gravity = Gravity.CENTER
+                    setTextColor(color(R.color.kb_text_primary))
+                    setOnClickListener { symbolTap(symbol); saveState() }
+                }, LinearLayout.LayoutParams(dp(44), -1))
+            }
+            addView(strip, FrameLayout.LayoutParams(-2, -1))
+        }
+        row.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
+        row.addView(TextView(this).apply {
+            text = "×"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(color(R.color.kb_text_secondary))
+            setOnClickListener { returnFromPage(); saveState() }
+        }, LinearLayout.LayoutParams(dp(44), -1))
+        return row
+    }
+
+    /** 九宮格數字鍵盤（仿微信輸入法）：頂部標點列，左欄 ' / $ - 加綠色返回，
+     *  中間 1-9 + 符號/0/.，右欄刪除／空格／表情／換行。 */
     private fun numPage(): View {
         val h = dimen(R.dimen.kb_stroke_key_height) * 4
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, h)
+        }
+        root.addView(
+            topPunctuationStrip(listOf(",", "?", "!", "…", "~", "@", "(", ")", "-", "$") + numericPunctuation()),
+            LinearLayout.LayoutParams(-1, dp(38))
+        )
         val wrap = LinearLayout(this)
 
         fun key(parent: LinearLayout, label: String, bg: String, w: Float,
@@ -1303,43 +1383,11 @@ class ImeService : InputMethodService(), LifecycleOwner {
             )
         }
 
-        val leftColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        // 左側標點固定單項高度，讓內容超出可視範圍後由 ScrollView 提供上下慣性捲動。
-        // 從英文鍵盤進入時顯示 ASCII 標點；中文模式保留自訂標點並補上常用全形符號。
-        for (s in numericPunctuation()) {
-            leftColumn.addView(
-                cell(s, 16f, "#FFFFFF", Color.BLACK) { commit(s) },
-                LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_stroke_key_height)).apply {
-                    setMargins(dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin))
-                }
-            )
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (symbol in listOf("'", "/", "$", "-")) {
+            key(left, symbol, "#D0D0D0", 1f, size = 18f) { symbolTap(symbol) }
         }
-        leftColumn.addView(
-            cell("自訂", 14f, "#D0D0D0", Color.BLACK) { chooseStrokePunctuation() },
-            LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_stroke_key_height)).apply {
-                setMargins(dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin), dimen(R.dimen.kb_key_margin))
-            }
-        )
-        val left = object : ScrollView(this@ImeService) {
-            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    // 讓左側直排標點完整接收上下拖曳，使用 ScrollView 原生慣性捲動。
-                    kbRoot.suppress = true
-                }
-                val handled = super.dispatchTouchEvent(event)
-                if (event.actionMasked == MotionEvent.ACTION_UP ||
-                    event.actionMasked == MotionEvent.ACTION_CANCEL
-                ) {
-                    kbRoot.suppress = false
-                }
-                return handled
-            }
-        }.apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            addView(leftColumn, FrameLayout.LayoutParams(-1, h))
-        }
+        key(left, "←", "#07C160", 1f, Color.WHITE, 20f) { returnFromPage() }
 
         val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (r in listOf("123", "456", "789")) {
@@ -1348,7 +1396,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             mid.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         val last = LinearLayout(this)
-        key(last, if (lastLetterMode == 0) "中文" else "ABC", "#D0D0D0", 1f, size = 15f) { mode = lastLetterMode; render() }
+        key(last, "符號", "#FFFFFF", 1f, size = 15f) { mode = 2; render() }
         key(last, "0", "#FFFFFF", 1f, size = 26f) { commit("0") }
         key(last, ".", "#FFFFFF", 1f, size = 18f) { commit(".") }
         mid.addView(last, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1357,13 +1405,122 @@ class ImeService : InputMethodService(), LifecycleOwner {
         right.addView(delKey(), LinearLayout.LayoutParams(-1, 0, 1f).apply {
             setMargins(dp(3), dp(3), dp(3), dp(3))
         })
-        key(right, "空格", "#FFFFFF", 1f, size = 15f) { commit(" ") }
-        key(right, "⏎", "#07C160", 2f, Color.WHITE, 18f) { onEnter() }
+        key(right, "空格", "#D0D0D0", 1f, size = 15f) { commit(" ") }
+        key(right, "😀", "#D0D0D0", 1f, size = 18f) { openEmojiPanel(1) }
+        key(right, "換行", "#D0D0D0", 1f, size = 15f) { onEnter() }
 
-        wrap.addView(left, LinearLayout.LayoutParams(0, h, 0.85f))
-        wrap.addView(mid, LinearLayout.LayoutParams(0, h, 3.15f))
-        wrap.addView(right, LinearLayout.LayoutParams(0, h, 1.3f))
-        return wrap
+        wrap.addView(left, LinearLayout.LayoutParams(0, -1, 0.85f))
+        wrap.addView(mid, LinearLayout.LayoutParams(0, -1, 3.15f))
+        wrap.addView(right, LinearLayout.LayoutParams(0, -1, 1.3f))
+        root.addView(wrap, LinearLayout.LayoutParams(-1, 0, 1f))
+        return root
+    }
+
+    /** 符號頁（仿微信輸入法）：頂部標點列、三行符號、底部分類列。 */
+    private fun symbolPage(): View {
+        val categories = linkedMapOf(
+            "常用" to listOf("[", "]", "{", "}", "÷", "%", "^", "*", "+", "=",
+                "\\", "|", ";", "¢", "฿", "€", "£", "$", "¥", ".",
+                "<", ">", "♀", "♂", "→", "~"),
+            "最近" to recentSymbols(),
+            "中" to (zhPunctuation + listOf("《", "》", "〈", "〉", "『", "』", "【", "】", "—", "·", "﹏")),
+            "英" to (enPunctuation + listOf("`", "^", "|", "<", ">", "{", "}", "%", "$", "€", "£", "¥")),
+            "括號" to listOf("(", ")", "[", "]", "{", "}", "<", ">", "「", "」",
+                "『", "』", "【", "】", "《", "》", "〈", "〉", "〖", "〗",
+                "〔", "〕", "﹙", "﹚", "﹛", "﹜"),
+            "貨幣" to listOf("$", "¥", "€", "£", "¢", "฿", "₩", "₹", "₽", "₺",
+                "₴", "₦", "₱", "₫", "₪", "₡", "₢", "₣", "₤", "₧",
+                "₨", "₭", "₮", "₯", "₰", "₲"),
+            "數學" to listOf("+", "-", "×", "÷", "=", "≠", "≈", "<", ">", "≤",
+                "≥", "±", "%", "‰", "√", "∞", "π", "∑", "∏", "∫",
+                "∂", "∆", "∇", "∈", "∪", "∩"),
+            "希臘" to "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΦΨΩ".map { it.toString() }
+        )
+        if (symbolCategory !in categories) symbolCategory = "常用"
+        val symbols = categories[symbolCategory] ?: emptyList()
+
+        val h = dimen(R.dimen.kb_stroke_key_height) * 4
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, h)
+        }
+        root.addView(
+            topPunctuationStrip(listOf("~", "@", "/", ":", "(", ")", "-", "$", "\"", "#")),
+            LinearLayout.LayoutParams(-1, dp(38))
+        )
+
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (symbols.isEmpty()) {
+            body.addView(TextView(this).apply {
+                text = "還沒有最近使用的符號"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(color(R.color.kb_text_secondary))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+        } else {
+            val rows = listOf(symbols.subList(0, minOf(10, symbols.size)),
+                if (symbols.size > 10) symbols.subList(10, minOf(20, symbols.size)) else emptyList())
+            for (rowSymbols in rows) {
+                val row = LinearLayout(this)
+                for (symbol in rowSymbols) {
+                    add(row, cell(symbol, 20f, "#FFFFFF") { symbolTap(symbol) }, 1f, -1)
+                }
+                repeat(10 - rowSymbols.size) { add(row, View(this), 1f, -1) }
+                body.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
+            }
+            val lastRow = LinearLayout(this)
+            add(lastRow, cell("123", 15f, "#D0D0D0") { mode = 3; render() }, 1.5f, -1)
+            val tail = if (symbols.size > 20) symbols.subList(20, minOf(26, symbols.size)) else emptyList()
+            for (symbol in tail) {
+                add(lastRow, cell(symbol, 20f, "#FFFFFF") { symbolTap(symbol) }, 1f, -1)
+            }
+            repeat(6 - tail.size) { add(lastRow, View(this), 1f, -1) }
+            add(lastRow, delKey(), 1.5f, -1)
+            body.addView(lastRow, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val categoryRow = LinearLayout(this).apply { tag = "ime_no_cursor_gesture" }
+        categoryRow.addView(cell("←", 18f, "#07C160", Color.WHITE) { returnFromPage() },
+            LinearLayout.LayoutParams(dp(54), -1).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        val categoryScroll = object : HorizontalScrollView(this@ImeService) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        kbRoot.suppress = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        kbRoot.suppress = false
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            val strip = LinearLayout(this@ImeService)
+            for (label in categories.keys) {
+                val selected = label == symbolCategory
+                strip.addView(TextView(this@ImeService).apply {
+                    text = label
+                    textSize = 15f
+                    gravity = Gravity.CENTER
+                    if (selected) {
+                        setTextColor(color(R.color.kb_text_on_accent))
+                        background = roundBg("#07C160")
+                    } else {
+                        setTextColor(color(R.color.kb_text_secondary))
+                    }
+                    setOnClickListener { symbolCategory = label; render(); saveState() }
+                }, LinearLayout.LayoutParams(dp(52), -1).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
+            }
+            addView(strip, FrameLayout.LayoutParams(-2, -1))
+        }
+        categoryRow.addView(categoryScroll, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(categoryRow, LinearLayout.LayoutParams(-1, dp(42)))
+        return root
     }
 
     private fun showCands() {
