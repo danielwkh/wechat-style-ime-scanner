@@ -115,32 +115,14 @@ class KeyboardRoot(
         if (paddingBottom > 0 && ev.y >= height - paddingBottom) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    safeTapPending = true
-                    safeTapX = ev.x
-                    safeTapY = ev.y
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (safeTapPending && (abs(ev.x - safeTapX) > slop || abs(ev.y - safeTapY) > slop)) {
-                        safeTapPending = false
+                    // 撳落即刻觸發，唔等放手，避免手指微移令點擊失效。
+                    when {
+                        ev.x < width / 4f -> onHideKeyboard()
+                        ev.x > width * 3f / 4f -> onSwitchIme()
                     }
                     return true
                 }
-                MotionEvent.ACTION_UP -> {
-                    val tap = safeTapPending
-                    safeTapPending = false
-                    if (tap) {
-                        when {
-                            ev.x < width / 4f -> onHideKeyboard()
-                            ev.x > width * 3f / 4f -> onSwitchIme()
-                        }
-                    }
-                    return true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    safeTapPending = false
-                    return true
-                }
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
             }
         }
         if (longPressed && ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) return true
@@ -418,6 +400,8 @@ class ImeService : InputMethodService(), LifecycleOwner {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(color(R.color.kb_bg))
             onAnyTouch = { stopDelRepeat() }
+            // 先預留底部安全區，唔好等系統 insets 通知先有，否則左下收起掣會俾按鍵截住。
+            setPadding(0, 0, 0, dp(28))
         }
         ViewCompat.setOnApplyWindowInsetsListener(kbRoot) { view, insets ->
             val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
@@ -531,6 +515,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         tool("😀", 15f) { openEmojiPanel(1) }
         tool("🎤", 15f) { startVoice() }
         tool("⚙", 15f) { openSettings() }
+        tool("∨", 18f) { requestHideSelf(0) }
         toolbar.addView(tools)
 
         // 候選字列
