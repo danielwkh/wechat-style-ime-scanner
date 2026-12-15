@@ -205,6 +205,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private val userWordFreq = LinkedHashMap<String, Long>()
     private val userWordFreqKey = "userWordFreq"
     private lateinit var kbRoot: KeyboardRoot
+    private lateinit var bottomBar: LinearLayout
     private lateinit var candBar: LinearLayout
     private lateinit var keyArea: LinearLayout
     private lateinit var scanPanel: FrameLayout
@@ -400,8 +401,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(color(R.color.kb_bg))
             onAnyTouch = { stopDelRepeat() }
-            // 先預留底部安全區，唔好等系統 insets 通知先有，否則左下收起掣會俾按鍵截住。
-            setPadding(0, 0, 0, dp(28))
+            setPadding(0, 0, 0, 0)
         }
         ViewCompat.setOnApplyWindowInsetsListener(kbRoot) { view, insets ->
             val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
@@ -409,7 +409,9 @@ class ImeService : InputMethodService(), LifecycleOwner {
             // 手勢導航時 navigationBars 可能太細，但系統仍在左右下角顯示
             // 收起鍵盤／切換輸入法圖示；保留最少 28dp，避免壓住底部按鍵。
             val safeBottom = maxOf(navigationBottom, gestureBottom, dp(28))
-            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, safeBottom)
+            if (::bottomBar.isInitialized) {
+                bottomBar.layoutParams = LinearLayout.LayoutParams(-1, safeBottom)
+            }
             insets
         }
         ViewCompat.requestApplyInsets(kbRoot)
@@ -648,6 +650,29 @@ class ImeService : InputMethodService(), LifecycleOwner {
             setBackgroundColor(color(R.color.kb_bg))
         }
         kbRoot.addView(extraPanel, LinearLayout.LayoutParams(-1, dimen(R.dimen.kb_panel_height)))
+        // 自己嘅底部欄：左 ∨ 收起、右 🌐 切換輸入法。系統圖示喺鍵盤視窗之外，
+        // 觸控去唔到我哋度，所以喺視窗入面畫返兩個掣，撳落實收到。
+        bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(color(R.color.kb_bg))
+            tag = "ime_no_cursor_gesture"
+            val hideBtn = TextView(this@ImeService).apply {
+                text = "∨"; textSize = 16f; gravity = Gravity.CENTER
+                setTextColor(color(R.color.kb_text_secondary))
+                setOnClickListener { hideKeyboard() }
+            }
+            addView(hideBtn, LinearLayout.LayoutParams(dp(64), -1))
+            addView(View(this@ImeService), LinearLayout.LayoutParams(0, -1, 1f))
+            val switchBtn = TextView(this@ImeService).apply {
+                text = "🌐"; textSize = 14f; gravity = Gravity.CENTER
+                setOnClickListener {
+                    (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.showInputMethodPicker()
+                }
+            }
+            addView(switchBtn, LinearLayout.LayoutParams(dp(64), -1))
+        }
+        kbRoot.addView(bottomBar, LinearLayout.LayoutParams(-1, dp(28)))
         render()
         showCands()
         return kbRoot
