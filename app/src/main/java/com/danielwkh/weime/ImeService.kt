@@ -392,7 +392,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             onStart = { cursorStart() },
             onMove = { dx, dy -> moveCursor(dx, dy) },
             onEnd = { keyArea.alpha = 1f },
-            onHideKeyboard = { requestHideSelf(0) },
+            onHideKeyboard = { hideKeyboard() },
             onSwitchIme = {
                 (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.showInputMethodPicker()
             }
@@ -515,7 +515,6 @@ class ImeService : InputMethodService(), LifecycleOwner {
         tool("😀", 15f) { openEmojiPanel(1) }
         tool("🎤", 15f) { startVoice() }
         tool("⚙", 15f) { openSettings() }
-        tool("∨", 18f) { requestHideSelf(0) }
         toolbar.addView(tools)
 
         // 候選字列
@@ -605,6 +604,9 @@ class ImeService : InputMethodService(), LifecycleOwner {
             setBackgroundColor(color(R.color.kb_bg_toolbar))
         }
         topRow.addView(midFrame, LinearLayout.LayoutParams(0, dimen(R.dimen.kb_toolbar_height), 1f))
+        // 收起掣固定喺工具欄右邊，唔使捲動工具列先見到（仿微信輸入法）。
+        topRow.addView(cell("∨", 18f, "#D0D0D0") { hideKeyboard() },
+            LinearLayout.LayoutParams(dp(40), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, 0, 0) })
 
         outBtn = cell(if (outName) "輸出名" else "輸出碼", 13f, "#D0D0D0") {
             outName = !outName
@@ -2147,6 +2149,13 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
         return if (hasAction) cell(label, 15f, "#07C160", Color.WHITE) { onEnter() }
         else cell(label, 15f, "#D0D0D0") { onEnter() }
+    }
+
+    /** 收起鍵盤：requestHideSelf 喺部分裝置冇反應，改用返回鍵訊號，
+     *  呢個係 Android 系統收起輸入法嘅基本路徑。 */
+    private fun hideKeyboard() {
+        commitAll()
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_BACK)
     }
 
     private fun onEnter() {
