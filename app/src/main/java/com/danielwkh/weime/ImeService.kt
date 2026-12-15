@@ -2151,11 +2151,19 @@ class ImeService : InputMethodService(), LifecycleOwner {
         else cell(label, 15f, "#D0D0D0") { onEnter() }
     }
 
-    /** 收起鍵盤：requestHideSelf 喺部分裝置冇反應，改用返回鍵訊號，
-     *  呢個係 Android 系統收起輸入法嘅基本路徑。 */
+    /** 收起鍵盤：用系統正式方法 requestHideSelf；
+     *  若 250ms 後鍵盤仍顯示，再用 InputMethodManager 強制隱藏做後備。
+     *  （合成 KEYCODE_BACK 只會送去 app，唔會收起輸入法，唔好用。） */
     private fun hideKeyboard() {
         commitAll()
-        sendDownUpKeyEvents(KeyEvent.KEYCODE_BACK)
+        requestHideSelf(0)
+        handler.postDelayed({
+            if (isInputViewShown) {
+                val token = window.window?.decorView?.windowToken
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                if (token != null) imm?.hideSoftInputFromWindow(token, 0)
+            }
+        }, 250)
     }
 
     private fun onEnter() {
