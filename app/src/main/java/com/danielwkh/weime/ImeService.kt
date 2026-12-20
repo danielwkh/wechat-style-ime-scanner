@@ -197,6 +197,8 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private var scheme = 0          // 中文輸入法：0 拼音, 1 速成, 2 倉頡
     private var cjWarned = false
     private var shift = false
+    private var capsLock = false
+    private var lastShiftTap = 0L
     private val comp = StringBuilder()
     private var cands: List<Pair<String, Int>> = emptyList()
     private var relatedCands: List<Pair<String, Int>> = emptyList()
@@ -276,7 +278,15 @@ class ImeService : InputMethodService(), LifecycleOwner {
     private val ic: InputConnection? get() = currentInputConnection
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun color(id: Int): Int = ContextCompat.getColor(visualContext(), id)
-    private fun dimen(id: Int): Int = resources.getDimensionPixelSize(id)
+    private fun dimen(id: Int): Int {
+        val v = resources.getDimensionPixelSize(id)
+        // 鍵盤高度加約 6%（按鍵行同面板），工具欄／候選欄不變。
+        return when (id) {
+            R.dimen.kb_compact_row_height, R.dimen.kb_stroke_key_height,
+            R.dimen.kb_stroke_panel_height, R.dimen.kb_panel_height -> (v * 1.06f).toInt()
+            else -> v
+        }
+    }
 
     /** 讓既有輸入法服務也能在外觀設定或系統夜間模式改變後更新資源。 */
     private fun visualContext(): Context {
@@ -1070,7 +1080,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                             if (choiceIndex == 0 && mode == 1) {
                                 val altCase = if (shift) ch else ch.uppercaseChar()
                                 commit(altCase.toString())
-                                if (shift) { shift = false; render() }
+                                if (shift && !capsLock) { shift = false; render() }
                             } else if (choiceIndex == 0) onChar(ch) else {
                                 if (mode == 0) commitAll()
                                 commit(secondary)
@@ -1224,8 +1234,14 @@ class ImeService : InputMethodService(), LifecycleOwner {
             val line = LinearLayout(this)
             if (i == 1 && mode != 2) add(line, View(this), 0.5f, -1)
             if (i == 2) {
-                if (mode == 1) add(line, cell("⇧", 18f, if (shift) "#FFFFFF" else "#D0D0D0") {
-                    shift = !shift
+                if (mode == 1) add(line, cell(if (capsLock) "⇪" else "⇧", 18f, if (shift) "#FFFFFF" else "#D0D0D0") {
+                    val now = SystemClock.uptimeMillis()
+                    when {
+                        capsLock -> { capsLock = false; shift = false }
+                        shift && now - lastShiftTap < 400 -> capsLock = true
+                        else -> shift = !shift
+                    }
+                    lastShiftTap = now
                     render()
                 }, 1.5f, -1)
                 else add(line, View(this), 1.5f, -1)
@@ -1260,7 +1276,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             }, 0.7f, -1)
             add(b, spaceKey("🎙", { commit(" ") }), 4.0f, -1)
             // 語言鍵顯示目前語言（英），短按返回之前的中文方案，長按開方案選擇。
-            add(b, cell("英", 15f, "#D0D0D0") { mode = 0; shift = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f, -1)
+            add(b, cell("英", 15f, "#D0D0D0") { mode = 0; shift = false; capsLock = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f, -1)
             add(b, enterKey(), 1.35f, -1)
         } else if (mode == 2) {
             add(b, cell(if (lastLetterMode == 0) "中文" else "ABC", 15f, "#D0D0D0") { mode = lastLetterMode; render(); showCands() }, 1.15f, -1)
@@ -1283,11 +1299,11 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 commitAll()
                 lastLetterMode = mode
                 mode = 2
-                shift = false
+                shift = false; capsLock = false
                 render()
             }, 1.2f, -1)
             add(b, cell(arrayOf("拼", "速", "倉", "筆")[scheme], 15f, "#D0D0D0") {
-                commitAll(); mode = 1; shift = false; render()
+                commitAll(); mode = 1; shift = false; capsLock = false; render()
             }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1.2f, -1)
         }
         val comma = if (zh) "，" else ","
@@ -1300,7 +1316,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
                 commitAll()
                 if (mode < 2) lastLetterMode = mode
                 mode = 3
-                shift = false
+                shift = false; capsLock = false
                 render()
             }, 1.2f, -1)
             add(b, enterKey(), 1.5f, -1)
@@ -1425,9 +1441,9 @@ class ImeService : InputMethodService(), LifecycleOwner {
         key(right, "😀", "#D0D0D0", 1f, size = 18f) { openEmojiPanel(1) }
         key(right, "換行", "#D0D0D0", 1f, size = 15f) { onEnter() }
 
-        wrap.addView(left, LinearLayout.LayoutParams(0, -1, 0.85f))
-        wrap.addView(mid, LinearLayout.LayoutParams(0, -1, 3.15f))
-        wrap.addView(right, LinearLayout.LayoutParams(0, -1, 1.3f))
+        wrap.addView(left, LinearLayout.LayoutParams(0, -1, 0.75f))
+        wrap.addView(mid, LinearLayout.LayoutParams(0, -1, 3.55f))
+        wrap.addView(right, LinearLayout.LayoutParams(0, -1, 1.15f))
         root.addView(wrap, LinearLayout.LayoutParams(-1, 0, 1f))
         return root
     }
@@ -1589,7 +1605,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             }
             1 -> {
                 commit((if (shift) c.uppercaseChar() else c).toString())
-                if (shift) { shift = false; render() }
+                if (shift && !capsLock) { shift = false; render() }
             }
             else -> commit(c.toString())
         }
@@ -1637,7 +1653,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         } else {
             mode = 0
         }
-        shift = false
+        shift = false; capsLock = false
         render()
     }
 
@@ -1659,14 +1675,14 @@ class ImeService : InputMethodService(), LifecycleOwner {
             root.addView(cell(if (selected) "✓ ${names[idx]}" else names[idx], 17f, if (selected) "#07C160" else "#FFFFFF") {
                 mode = 0
                 scheme = idx
-                shift = false
+                shift = false; capsLock = false
                 closePanel()
                 render()
             }, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
         }
         root.addView(cell("English", 17f, if (mode == 1) "#07C160" else "#FFFFFF") {
             mode = 1
-            shift = false
+            shift = false; capsLock = false
             closePanel()
             render()
         }, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
@@ -1722,7 +1738,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         }
         strokeRow(listOf(Triple("一", '1', { onChar('h') }), Triple("丨", '2', { onChar('s') }), Triple("丿", '3', { onChar('p') })))
         strokeRow(listOf(Triple("丶", '4', { onChar('n') }), Triple("乙", '5', { onChar('z') }), Triple("＊", '6', { onChar('*') })))
-        strokeRow(listOf(Triple("@#", '7', { commitAll(); lastLetterMode = 0; mode = 2; render() }), Triple("，", '8', { onPunc("，") }), Triple("ABC", '9', { commitAll(); lastLetterMode = 1; mode = 1; shift = false; render() })))
+        strokeRow(listOf(Triple("@#", '7', { commitAll(); lastLetterMode = 0; mode = 2; render() }), Triple("，", '8', { onPunc("，") }), Triple("ABC", '9', { commitAll(); lastLetterMode = 1; mode = 1; shift = false; capsLock = false; render() })))
 
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         right.addView(delKey(), LinearLayout.LayoutParams(-1, 0, 1f).apply {
@@ -1910,7 +1926,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
         add(row, cell("符號", 14f, "#343638") { commitAll(); lastLetterMode = 0; mode = 2; render() }, 1.15f)
         add(row, bottomModeKey("123") { commitAll(); lastLetterMode = 0; mode = 3; render() }, 1f)
         add(row, spaceKey("🎙", { onSpace() }, altDigit = '0'), 3.4f)
-        add(row, cell("筆", 16f, "#343638") { commitAll(); mode = 1; shift = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f)
+        add(row, cell("筆", 16f, "#343638") { commitAll(); mode = 1; shift = false; capsLock = false; render() }.apply { setOnLongClickListener { openSchemePanel(); true } }, 1f)
         add(row, enterKey(), 1.2f)
         return row
     }
