@@ -231,8 +231,10 @@ class SettingsActivity : Activity() {
             }.start()
         }
         syncBtn.setOnClickListener { runCloudSync() }
-        // 超過一日冇同步，開設定頁自動同步
-        if (System.currentTimeMillis() - kbPrefs.getLong("lastCloudSync", 0L) > 24L * 60 * 60 * 1000) {
+        // 自動同步要親手撳過一次先啟用（lastCloudSync > 0），
+        // 之後超過一日冇同步，開設定頁自動同步；未撳過永遠唔自動。
+        val lastSync = kbPrefs.getLong("lastCloudSync", 0L)
+        if (lastSync > 0L && System.currentTimeMillis() - lastSync > 24L * 60 * 60 * 1000) {
             runCloudSync()
         }
         col.addView(Button(this).apply {
