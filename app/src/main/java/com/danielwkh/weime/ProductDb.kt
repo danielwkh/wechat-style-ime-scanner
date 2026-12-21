@@ -261,4 +261,103 @@ object ProductDb {
             tmp.delete()
         }
     }
+
+    // ---------- 雲端同步（自用） ----------
+    private fun getJson(url: String): org.json.JSONObject {
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 30000
+        conn.readTimeout = 60000
+        conn.setRequestProperty("User-Agent", "WeiMe")
+        try {
+            if (conn.responseCode !in 200..299) throw IllegalStateException("雲端回應 ${conn.responseCode}")
+            return org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+        } finally { conn.disconnect() }
+    }
+
+    /** 由雲端商品庫同步：分頁攞齊再套用最新改動，雲端為準，本機獨有商品保留。 */
+    fun syncCloud(ctx: Context, progress: (String) -> Unit): ImportResult {
+        val base = "https://qsv2.t2wgtntp7y.workers.dev"
+        progress("連接雲端商品庫…")
+        val meta = getJson("$base/api/products?mode=meta")
+        val gen = meta.optString("generation")
+        val chunks = meta.optInt("chunkCount", 0)
+        if (gen.isEmpty() || chunks <= 0) throw IllegalStateException("雲端商品庫資料異常")
+        val byId = LinkedHashMap<String, org.json.JSONObject>()
+        for (cursor in 0 until chunks) {
+            progress("同步中… 第 ${cursor + 1}/$chunks 頁")
+            val page = getJson("$base/api/products?mode=page&generation=$gen&cursor=$cursor")
+            val arr = page.optJSONArray("products") ?: continue
+            for (i in 0 until arr.length()) {
+                val prod = arr.optJSONObject(i) ?: continue
+                val key = prod.optString("id").ifBlank { prod.optString("barcode") }
+                if (key.isNotBlank()) byId[key] = prod
+            }
+        }
+        // 套用未 merge 嘅最新改動（新商品／改價）
+        try {
+            val delta = getJson("$base/api/products?mode=since&since=${meta.optLong("deltaBaseRevision", 0)}")
+            val changed = delta.optJSONArray("changed")
+            if (changed != null) for (i in 0 until changed.length()) {
+                val prod = changed.optJSONObject(i) ?: continue
+                val key = prod.optString("id").ifBlank { prod.optString("barcode") }
+                if (key.isBlank()) continue
+                val old = byId[key]
+                if (old == null) {
+                    if (prod.optString("name").isNotBlank()) byId[key] = prod
+                } else {
+                    val keys = prod.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = prod.optString(k)
+                        if (v.isNotBlank() || !old.has(k)) old.put(k, v)
+                    }
+                }
+            }
+            val deleted = delta.optJSONArray("deleted")
+            if (deleted != null) for (i in 0 until deleted.length()) {
+                val d = deleted.opt(i)
+                val key = if (d is org.json.JSONObject) d.optString("id") else d?.toString().orEmpty()
+                byId.remove(key)
+            }
+        } catch (_: Exception) { /* delta 失敗仍可用分頁資料 */ }
+
+        val m = HashMap<String, ProductMatcher.Product>(currentSnapshot(ctx).map)
+        var added = 0; var updated = 0; var skipped = 0
+        for (prod in byId.values) {
+            val name = prod.optString("name").trim()
+            if (name.isEmpty()) continue
+            val price = prod.optString("price").trim()
+            var member = prod.optString("member").trim()
+            if (member == price) member = ""   // 會員價等於售價即係冇會員優惠
+            val product = ProductMatcher.Product(name, price, member, price)
+            for (raw in listOf(prod.optString("barcode"), prod.optString("barcode2"))) {
+                val k = codeBase(raw.trim()) ?: continue
+                if (k.isEmpty()) continue
+                val old = m[k]
+                when {
+                    old == null -> { m[k] = product; added++ }
+                    old == product -> skipped++
+                    else -> { m[k] = product; updated++ }
+                }
+            }
+        }
+        if (m.isEmpty()) throw IllegalStateException("雲端冇有效商品資料")
+        val tmpOut = File(ctx.filesDir, "products.tsv.tmp")
+        tmpOut.bufferedWriter().use { w ->
+            for ((k, product) in m) {
+                val fields = listOf(product.name, product.price, product.memberPrice, product.nonMemberPrice)
+                    .map { it.replace('\t', ' ').replace('\n', ' ') }
+                w.write(k + "\t" + fields.joinToString("\t") + "\n")
+            }
+        }
+        val target = file(ctx)
+        try {
+            Files.move(tmpOut.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(tmpOut.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        val frozen = m.toMap()
+        snapshot = DbSnapshot(frozen, ProductMatcher(frozen))
+        return ImportResult(m.size, added, updated, skipped, "雲端", "雲端")
+    }
 }

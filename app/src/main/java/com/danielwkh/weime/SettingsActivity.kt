@@ -208,6 +208,33 @@ class SettingsActivity : Activity() {
             text = "商品庫：${ProductDb.count(this@SettingsActivity)} 筆（匯入會補全：相同的略過、沒有的新增）"
         }
         col.addView(dbStatus)
+        val syncBtn = Button(this).apply { text = "⇩  同步商品庫" }
+        col.addView(syncBtn)
+        fun runCloudSync() {
+            syncBtn.isEnabled = false
+            dbStatus.text = "同步商品庫中…"
+            Thread {
+                try {
+                    val r = ProductDb.syncCloud(this) { msg -> runOnUiThread { dbStatus.text = msg } }
+                    kbPrefs.edit().putLong("lastCloudSync", System.currentTimeMillis())
+                        .putBoolean("outName", true).apply()
+                    runOnUiThread {
+                        syncBtn.isEnabled = true
+                        dbStatus.text = "商品庫已同步：共 ${r.count} 筆（新增 ${r.added}、更新 ${r.updated}、相同略過 ${r.skipped}）"
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        syncBtn.isEnabled = true
+                        dbStatus.text = "同步失敗：${e.message}（原有商品庫冇變）"
+                    }
+                }
+            }.start()
+        }
+        syncBtn.setOnClickListener { runCloudSync() }
+        // 超過一日冇同步，開設定頁自動同步
+        if (System.currentTimeMillis() - kbPrefs.getLong("lastCloudSync", 0L) > 24L * 60 * 60 * 1000) {
+            runCloudSync()
+        }
         col.addView(Button(this).apply {
             text = "⇩  匯入商品庫（XLSX）"
             setOnClickListener {
