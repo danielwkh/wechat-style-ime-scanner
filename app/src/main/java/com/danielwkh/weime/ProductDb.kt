@@ -268,9 +268,12 @@ object ProductDb {
         conn.connectTimeout = 30000
         conn.readTimeout = 60000
         conn.setRequestProperty("User-Agent", "WeiMe")
+        conn.setRequestProperty("Accept-Encoding", "gzip")
         try {
             if (conn.responseCode !in 200..299) throw IllegalStateException("雲端回應 ${conn.responseCode}")
-            return org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val stream = if (conn.contentEncoding?.contains("gzip", true) == true)
+                java.util.zip.GZIPInputStream(conn.inputStream) else conn.inputStream
+            return org.json.JSONObject(stream.bufferedReader().use { it.readText() })
         } finally { conn.disconnect() }
     }
 
@@ -282,17 +285,25 @@ object ProductDb {
         val gen = meta.optString("generation")
         val chunks = meta.optInt("chunkCount", 0)
         if (gen.isEmpty() || chunks <= 0) throw IllegalStateException("雲端商品庫資料異常")
-        val byId = LinkedHashMap<String, org.json.JSONObject>()
-        for (cursor in 0 until chunks) {
-            progress("同步中… 第 ${cursor + 1}/$chunks 頁")
-            val page = getJson("$base/api/products?mode=page&generation=$gen&cursor=$cursor")
-            val arr = page.optJSONArray("products") ?: continue
-            for (i in 0 until arr.length()) {
-                val prod = arr.optJSONObject(i) ?: continue
-                val key = prod.optString("id").ifBlank { prod.optString("barcode") }
-                if (key.isNotBlank()) byId[key] = prod
+        val byId = java.util.concurrent.ConcurrentHashMap<String, org.json.JSONObject>()
+        // 10 頁同時攞，唔好逐頁等（110 頁逐頁要成分鐘）
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(10)
+        try {
+            val futures = (0 until chunks).map { cursor ->
+                pool.submit<Unit> {
+                    val page = getJson("$base/api/products?mode=page&generation=$gen&cursor=$cursor")
+                    val arr = page.optJSONArray("products")
+                    if (arr != null) for (i in 0 until arr.length()) {
+                        val prod = arr.optJSONObject(i) ?: continue
+                        val key = prod.optString("id").ifBlank { prod.optString("barcode") }
+                        if (key.isNotBlank()) byId[key] = prod
+                    }
+                    progress("同步中… ${done.incrementAndGet()}/$chunks 頁")
+                }
             }
-        }
+            for (f in futures) f.get()
+        } finally { pool.shutdown() }
         // 套用未 merge 嘅最新改動（新商品／改價）
         try {
             val delta = getJson("$base/api/products?mode=since&since=${meta.optLong("deltaBaseRevision", 0)}")
