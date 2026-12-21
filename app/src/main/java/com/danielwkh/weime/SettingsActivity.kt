@@ -208,8 +208,16 @@ class SettingsActivity : Activity() {
             text = "商品庫：${ProductDb.count(this@SettingsActivity)} 筆（匯入會補全：相同的略過、沒有的新增）"
         }
         col.addView(dbStatus)
-        val syncBtn = Button(this).apply { text = "⇩  同步商品庫" }
+        val syncBtn = Button(this).apply {
+            text = "⇩  同步商品庫"
+            // 收埋：未啟用過就唔顯示，長按商品庫狀態行先出現
+            visibility = if (kbPrefs.getLong("lastCloudSync", 0L) > 0L) android.view.View.VISIBLE else android.view.View.GONE
+        }
         col.addView(syncBtn)
+        dbStatus.setOnLongClickListener {
+            syncBtn.visibility = android.view.View.VISIBLE
+            true
+        }
         fun runCloudSync() {
             syncBtn.isEnabled = false
             dbStatus.text = "同步商品庫中…"
