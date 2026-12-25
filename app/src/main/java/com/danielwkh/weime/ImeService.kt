@@ -620,14 +620,14 @@ class ImeService : InputMethodService(), LifecycleOwner {
         topRow.addView(midFrame, LinearLayout.LayoutParams(0, dimen(R.dimen.kb_toolbar_height), 1f))
         // 收起掣固定喺工具欄右邊，唔使捲動工具列先見到（仿微信輸入法）。
         topRow.addView(cell("∨", 18f, "#D0D0D0") { hideKeyboard() },
-            LinearLayout.LayoutParams(dp(40), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, 0, 0) })
+            LinearLayout.LayoutParams(dp(32), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, 0, 0) })
 
-        outBtn = cell(if (outName) "名" else "碼", 13f, "#D0D0D0") {
+        outBtn = cell(if (outName) "名" else "碼", 16f, "#D0D0D0") {
             outName = !outName
             prefs.edit().putBoolean("outName", outName).apply()
             outBtn.text = if (outName) "名" else "碼"
         }
-        topRow.addView(outBtn, LinearLayout.LayoutParams(dimen(R.dimen.kb_tool_button_width), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, 0, 0) })
+        topRow.addView(outBtn, LinearLayout.LayoutParams(dp(36), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, 0, 0) })
         scanBtn = cell("掃描", 15f, "#07C160", Color.WHITE) { toggleScan() }
         topRow.addView(scanBtn, LinearLayout.LayoutParams(dimen(R.dimen.kb_scan_button_width), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, dp(6), 0) })
         top.addView(productCandScroll, LinearLayout.LayoutParams(-1, 0))
