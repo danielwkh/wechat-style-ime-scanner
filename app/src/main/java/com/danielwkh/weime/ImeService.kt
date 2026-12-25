@@ -77,6 +77,7 @@ class KeyboardRoot(
     var suppress = false
     var onAnyTouch: (() -> Unit)? = null
     private var downX = 0f
+    private var downTime = 0L
     private var downY = 0f
     private var lastX = 0f
     private var lastY = 0f
@@ -130,7 +131,7 @@ class KeyboardRoot(
             MotionEvent.ACTION_DOWN -> {
                 suppress = false
                 gestureExcluded = excludedAt(this, ev.x, ev.y)
-                downX = ev.x; downY = ev.y
+                downX = ev.x; downY = ev.y; downTime = ev.eventTime
                 lastX = ev.x; lastY = ev.y
                 longPressed = false
             }
@@ -146,7 +147,8 @@ class KeyboardRoot(
                     while (accY <= -stepY) { onMove(0, -1); accY += stepY }
                     return true
                 }
-                if (abs(ev.x - downX) > slop || abs(ev.y - downY) > slop) {
+                // 滑動移游標要按住一陣先啟動，避免打字時手指微移就移走游標
+                if (ev.eventTime - downTime > 350 && (abs(ev.x - downX) > slop * 3 / 2 || abs(ev.y - downY) > slop * 3 / 2)) {
                     longPressed = true
                     accX = 0f
                     accY = 0f
@@ -399,7 +401,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
     override fun onCreateInputView(): View {
         inputViewNight = Appearance.effectiveNight(this)
         kbRoot = KeyboardRoot(
-            this, dp(18), dp(60),
+            this, dp(24), dp(72),
             onStart = { cursorStart() },
             onMove = { dx, dy -> moveCursor(dx, dy) },
             onEnd = { keyArea.alpha = 1f },
@@ -620,10 +622,10 @@ class ImeService : InputMethodService(), LifecycleOwner {
         topRow.addView(cell("∨", 18f, "#D0D0D0") { hideKeyboard() },
             LinearLayout.LayoutParams(dp(40), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, 0, 0) })
 
-        outBtn = cell(if (outName) "輸出名" else "輸出碼", 13f, "#D0D0D0") {
+        outBtn = cell(if (outName) "名" else "碼", 13f, "#D0D0D0") {
             outName = !outName
             prefs.edit().putBoolean("outName", outName).apply()
-            outBtn.text = if (outName) "輸出名" else "輸出碼"
+            outBtn.text = if (outName) "名" else "碼"
         }
         topRow.addView(outBtn, LinearLayout.LayoutParams(dimen(R.dimen.kb_tool_button_width), dimen(R.dimen.kb_button_height)).apply { setMargins(dp(4), 0, 0, 0) })
         scanBtn = cell("掃描", 15f, "#07C160", Color.WHITE) { toggleScan() }
@@ -710,7 +712,7 @@ class ImeService : InputMethodService(), LifecycleOwner {
             prefs.edit().putBoolean("outName", true).apply()
         }
         outName = prefs.getBoolean("outName", outName)
-        if (::outBtn.isInitialized) outBtn.text = if (outName) "輸出名" else "輸出碼"
+        if (::outBtn.isInitialized) outBtn.text = if (outName) "名" else "碼"
         checkClip()
     }
 
@@ -1557,16 +1559,6 @@ class ImeService : InputMethodService(), LifecycleOwner {
 
     private fun showCands() {
         candBar.removeAllViews()
-        // 關聯詞模式：前面加一個小標記，讓使用者知道這些是接續用詞
-        if (relatedCands.isNotEmpty() && comp.isEmpty() && relatedTail.isNotEmpty()) {
-            candBar.addView(TextView(this).apply {
-                text = "➜"
-                textSize = 14f
-                setTextColor(color(R.color.kb_hint))
-                gravity = Gravity.CENTER
-                setPadding(dp(8), 0, dp(2), 0)
-            }, LinearLayout.LayoutParams(-2, dimen(R.dimen.kb_candidate_height)))
-        }
         for ((i, c) in cands.withIndex()) {
             // 關聯詞模式：候選顯示也去重（與提交去重一致）
             // 例如 上一輪「我」→ 候選全詞「我们」→ 顯示「们」
