@@ -304,9 +304,18 @@ object ProductDb {
             }
             for (f in futures) f.get()
         } finally { pool.shutdown() }
-        // 套用未 merge 嘅最新改動（新商品／改價）
-        try {
-            val delta = getJson("$base/api/products?mode=since&since=${meta.optLong("deltaBaseRevision", 0)}")
+        // 套用未 merge 嘅最新改動（新商品／改名／改價）。
+        // 呢步失敗唔可以靜靜跳過，否則會食舊資料但報同步成功（2027-01-01 改名要同步兩次先啱）。
+        val delta = try {
+            getJson("$base/api/products?mode=since&since=${meta.optLong("deltaBaseRevision", 0)}")
+        } catch (_: Exception) {
+            try {
+                getJson("$base/api/products?mode=since&since=${meta.optLong("deltaBaseRevision", 0)}")
+            } catch (e: Exception) {
+                throw IllegalStateException("攞唔到最新改動，同步未完成，請再撳一次同步")
+            }
+        }
+        run {
             val changed = delta.optJSONArray("changed")
             if (changed != null) for (i in 0 until changed.length()) {
                 val prod = changed.optJSONObject(i) ?: continue
@@ -330,7 +339,7 @@ object ProductDb {
                 val key = if (d is org.json.JSONObject) d.optString("id") else d?.toString().orEmpty()
                 byId.remove(key)
             }
-        } catch (_: Exception) { /* delta 失敗仍可用分頁資料 */ }
+        }
 
         val m = HashMap<String, ProductMatcher.Product>(currentSnapshot(ctx).map)
         var added = 0; var updated = 0; var skipped = 0
